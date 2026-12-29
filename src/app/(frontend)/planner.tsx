@@ -9,6 +9,14 @@ import { dateKey, dateLabel, fmt, fmtGrams, kinds, monday, nutrients, plusDays, 
 
 type View = 'home' | Section
 type Editor = {type:'category'} | {type:'ingredient'; item?:Ingredient} | {type:'recipe'; item?:Recipe} | {type:'plan'; day:string; slot:Slot}
+type Nutrition = ReturnType<typeof totals>
+const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:250, fat:70}
+const barColors = {
+  kcal: '[&::-webkit-progress-value]:bg-leaf [&::-moz-progress-bar]:bg-leaf',
+  protein: '[&::-webkit-progress-value]:bg-[#e6b3a7] [&::-moz-progress-bar]:bg-[#e6b3a7]',
+  carbs: '[&::-webkit-progress-value]:bg-[#f0d08a] [&::-moz-progress-bar]:bg-[#f0d08a]',
+  fat: '[&::-webkit-progress-value]:bg-[#c6b4e7] [&::-moz-progress-bar]:bg-[#c6b4e7]',
+}
 const baseButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50'
 const primary = `${baseButton} bg-leaf text-[#222a1a] hover:bg-[#e2ebc1]`
 const secondary = `${baseButton} border border-line bg-panel text-paper hover:bg-[#303229]`
@@ -32,6 +40,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   const [query,setQuery] = useState('')
   const [error,setError] = useState('')
   const [pending,start] = useTransition()
+  const [goals,setGoals] = useState<Nutrition>(dailyReferences)
   const [today,setToday] = useState(() => fromKey(new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(timestamp))))
   const [week,setWeek] = useState(() => monday(today))
   useEffect(() => {
@@ -157,14 +166,20 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
             </div>
             <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setWeek(monday(today))}>Cette semaine</button><input className={`${control} !w-auto`} aria-label="Aller à la semaine d’une date" type="date" value={dateKey(week)} onChange={e => {if(e.target.value) setWeek(monday(fromKey(e.target.value)))}}/></div>
           </div>
+          <NutritionGoals goals={goals} apply={setGoals}/>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">{Array.from({length:7},(_, index) => {
             const date = plusDays(week,index), day = dateKey(date)
-            return <article className={`${surface} min-w-0 p-2.5`} key={day}><h3 className={`mb-3 border-b border-line px-1 pb-2 text-sm font-bold capitalize ${day === dateKey(today) ? 'text-leaf' : ''}`}>{dateLabel(date,{weekday:'long',day:'numeric'})}</h3>
-              <div className="grid gap-2">{slots.map(([slot,label]) => {
+            const scheduled = slots.map(([slot,label]) => {
                 const plan = data.plans.find(p => p.day === day && p.slot === slot)
                 const recipe = data.recipes.find(r => r.id === plan?.recipe)
+                return {slot,label,recipe}
+            })
+            const daily = totals(scheduled.flatMap(({recipe}) => recipe?.lines ?? []),data.ingredients)
+            return <article className={`${surface} flex min-w-0 flex-col p-2.5`} key={day}><h3 className={`mb-3 border-b border-line px-1 pb-2 text-sm font-bold capitalize ${day === dateKey(today) ? 'text-leaf' : ''}`}>{dateLabel(date,{weekday:'long',day:'numeric'})}</h3>
+              <div className="grid gap-2">{scheduled.map(({slot,label,recipe}) => {
                 return <button key={slot} onClick={() => open({type:'plan',day,slot})} className="flex min-h-[58px] w-full min-w-0 flex-col justify-center rounded-md border border-[#484c3d] bg-[#282b22] px-2 py-1.5 text-left text-sm leading-snug hover:border-leaf" aria-label={`${label}, ${dateLabel(date)} : ${recipe?.title ?? 'Ajouter une recette'}`}><span className="font-medium text-soft">{label}</span><span className="wrap-anywhere text-leaf">{recipe?.title ?? <span className="flex items-center gap-1"><Icon name="plus" className="size-3.5"/> Ajouter</span>}</span></button>
               })}</div>
+              <DailyNutrition daily={daily} goals={goals} dayLabel={dateLabel(date,{weekday:'long',day:'numeric',month:'long'})}/>
             </article>
           })}</div>
         </>}
@@ -178,6 +193,56 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
     </main>
     {editor && <EditorDialog editor={editor} data={data} kind={kind} error={error} pending={pending} close={close} save={save}/>}
   </div>
+}
+
+function NutritionGoals({goals,apply}:{goals:Nutrition;apply:(goals:Nutrition)=>void}) {
+  const details = useRef<HTMLDetailsElement>(null)
+  function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const next = {...goals}
+    for (const [key] of nutrients) {
+      const value = Number(fields.get(key))
+      if (!Number.isInteger(value) || value < 1 || value > 20000) return
+      next[key] = value
+    }
+    apply(next)
+    if (details.current) {
+      details.current.open = false
+      details.current.querySelector('summary')?.focus()
+    }
+  }
+  return <details ref={details} className={`${surface} group mb-4`}>
+    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-leaf hover:bg-[#2c3026] sm:px-4 [&::-webkit-details-marker]:hidden">
+      <span className="flex items-center gap-2"><Icon name="spark" className="size-4"/> Objectifs journaliers</span>
+      <Icon name="right" className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"/>
+    </summary>
+    <form onSubmit={submit} className="grid gap-3 border-t border-line p-3 sm:p-4">
+      <p className="text-sm text-soft">Les valeurs par défaut sont indicatives. Tes réglages s’appliquent à tous les jours et sont conservés jusqu’au rechargement de la page.</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit})`}><input className={control} name={key} type="number" min="1" max="20000" step="1" defaultValue={goals[key]} required/></FieldLabel>)}</div>
+      <button className={`${primary} justify-self-start`} type="submit">Appliquer les objectifs</button>
+    </form>
+  </details>
+}
+
+function DailyNutrition({daily,goals,dayLabel}:{daily:Nutrition;goals:Nutrition;dayLabel:string}) {
+  return <section aria-label={`Apports prévus, ${dayLabel}`} className="mt-auto px-0.5 pt-4">
+    <h4 className="mb-2.5 border-t border-line pt-3 text-sm font-bold text-leaf">Apports du jour</h4>
+    <div className="grid gap-2.5">
+      {nutrients.map(([key,label,unit]) => {
+        const amount = daily[key], goal = goals[key]
+        const percent = Math.round(amount / goal * 100)
+        return <div key={key} className="grid gap-1 text-sm leading-snug">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span className="font-semibold">{label}</span>
+            <span className="text-soft tabular-nums">{fmt(percent)} %</span>
+          </div>
+          <progress aria-label={`${label}, ${dayLabel}`} aria-valuetext={`${fmt(amount)} ${unit} prévus sur ${fmt(goal)} ${unit}, ${fmt(percent)} %`} value={Math.min(amount,goal)} max={goal} className={`block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-[#424637] [&::-webkit-progress-bar]:bg-[#424637] [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:rounded-full ${barColors[key]}`}/>
+          <p className="text-soft tabular-nums">{fmt(amount)} / {fmt(goal)} {unit}</p>
+        </div>
+      })}
+    </div>
+  </section>
 }
 
 function Empty({icon,title,text}:{icon:Section;title:string;text:string}) {
