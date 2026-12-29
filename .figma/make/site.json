@@ -1,1 +1,10 @@
-{}
+{
+  "description": "Plan meals, organize ingredients and recipes, track nutrition, generate categorized shopping lists, and schedule weekly batch cooking in one workspace.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
