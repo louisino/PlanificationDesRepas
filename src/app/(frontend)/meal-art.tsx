@@ -6,7 +6,7 @@ export const sections = [
   {id:'planning', title:'Planning', description:'Compose tes menus jour après jour.', tag:'Calendrier', tone:'bg-[#d1daeb] text-[#374962]'},
   {id:'shopping', title:'Liste de courses', description:'Retrouve les ingrédients à acheter, triés par catégorie.', tag:'Listes automatiques', tone:'bg-[#eaddb9] text-[#5d4828]'},
   {id:'prep', title:'Préparation', description:'Organise ta session cuisine du dimanche.', tag:'Batch cooking', tone:'bg-[#ddcfe5] text-[#543a60]'},
-  {id:'myself', title:'Myself', description:'Règle tes objectifs nutritionnels et suis ton poids semaine après semaine.', tag:'Suivi personnel', tone:'bg-[#c9dfd0] text-[#2e5142]'},
+  {id:'myself', title:'Myself', description:'Règle tes objectifs de calories, protéines, glucides et lipides.', tag:'Nutrition', tone:'bg-[#c9dfd0] text-[#2e5142]'},
 ] as const
 export type Section = typeof sections[number]['id']
 type Glyph = Section | 'home' | 'arrow' | 'right' | 'left' | 'plus' | 'close' | 'grid' | 'check' | 'clock' | 'spark' | 'lock'
@@ -17,7 +17,7 @@ const shapes: Record<Glyph,string> = {
   planning:'M4 5h16a1 1 0 0 1 1 1v14H3V6a1 1 0 0 1 1-1Zm3-2v4m10-4v4M3 10h18m-13 5h1m3 0h1m3 0h1',
   shopping:'m2 10 3 10h14l3-10H2Zm4 0 4-7m8 7-4-7M9 13l1 4m5-4-1 4',
   prep:'M6 20v-7a4 4 0 1 1 1-8 5 5 0 0 1 10 0 4 4 0 1 1 1 8v7Zm0-4h12',
-  myself:'M3 4v16h18M6 14l5-5 4 3 6-6',
+  myself:'M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-4 2v4',
   arrow:'M4 12h15m-6-6 6 6-6 6',right:'m9 5 7 7-7 7', left:'m15 5-7 7 7 7',
   plus:'M12 5v14M5 12h14',close:'m6 6 12 12M6 18 18 6',
   grid:'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',
@@ -34,7 +34,7 @@ const art: Record<Section,ReactNode> = {
   planning:<><g transform="rotate(7 80 58)"><rect x="46" y="35" width="68" height="57" rx="6" fill="#e9edf4"/><path fill="#b1c3df" d="M46 48v-7a6 6 0 0 1 6-6h56a6 6 0 0 1 6 6v7Z"/><path d="M61 29v13m38-13v13m-38 18h7m9 0h7m9 0h7m-39 14h7m9 0h7"/><path d="m93 74 4 4 7-9" strokeWidth="2.3"/></g><path d="M34 44v12m-6-6h12m83 25v12m-6-6h12"/></>,
   shopping:<><path fill="#f4e9cb" d="m41 60 9 30h60l9-30Z"/><path d="m52 60 17-31m38 31-17-31M62 68l4 14m14-14v14m18-14-4 14"/><rect x="37" y="55" width="86" height="9" rx="4" fill="#d6bb7c"/><path d="M122 34v12m-6-6h12M35 74v10m-5-5h10"/><path d="m77 38 3-7 4 7-4 7Z" fill="#c9a864"/></>,
   prep:<><path fill="#eee4f1" d="M53 70a15 15 0 0 1 1-30c4 0 7 1 10 4a18 18 0 0 1 33 0c3-3 6-4 10-4a15 15 0 0 1 1 30l-4 19H57Z"/><path fill="#bfabce" d="M56 81h49l-1 10H57Z"/><path d="m67 60 3 15m23-15-3 15m-10-17v17m44-49v12m-6-6h12M32 68v12m-6-6h12"/></>,
-  myself:<><rect x="44" y="33" width="72" height="50" rx="8" fill="#e4efe5"/><path d="M55 44v28h50M60 65l13-12 12 6 17-13" strokeWidth="2"/><circle cx="102" cy="46" r="3" fill="#a2c0ac"/><path d="M32 53v10m-5-5h10m91 12v12m-6-6h12"/></>,
+  myself:<><rect x="44" y="33" width="72" height="50" rx="8" fill="#e4efe5"/><path d="M55 46h50M55 58h50M55 70h50"/><g fill="#a2c0ac"><circle cx="70" cy="46" r="4"/><circle cx="91" cy="58" r="4"/><circle cx="78" cy="70" r="4"/></g><path d="M32 53v10m-5-5h10m91 12v12m-6-6h12"/></>,
 }
 export function CardArt({section}:{section:Section}) {
   return <svg viewBox="0 0 160 116" className="h-full w-40" aria-hidden="true">

@@ -17,13 +17,12 @@ export type Ingredient = { id: ID; name: string; category?: ID | null; raw: numb
 export type Line = { ingredient: ID; grams: number; state: 'raw' | 'cooked' }
 export type Recipe = { id: ID; title: string; types: Kind[]; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
 export type Nutrition = Record<typeof nutrients[number][0], number>
-export type WeighIn = {week: string; kg: number}
 export const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:250, fat:70}
 export const goalLimits = {min:1, max:20000}
 export const weightLimits = {min:1, max:700}
 export const firstWeighInDay = '1900-01-01'
-export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[]; goals: Nutrition | null; weighIns: WeighIn[] }
-export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [], goals: null, weighIns: [] }
+export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[]; goals: Nutrition | null }
+export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [], goals: null }
 export const recipeTypes = (recipe: {kind: Kind; extraKinds?: Kind[] | null}): Kind[] => [...new Set([recipe.kind, ...(recipe.extraKinds ?? [])])]
 export const removedRecipeSlots = (previous: Kind[], next: Kind[]): Slot[] =>
   slots.filter(([, , type]) => previous.includes(type) && !next.includes(type)).map(([slot]) => slot)
