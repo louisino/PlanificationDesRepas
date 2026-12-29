@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import { CardArt, HeroArt, Icon, sections, type Section } from './meal-art'
 import { saveMeal } from './meal-actions'
-import { dateKey, dateLabel, fmt, kinds, monday, nutrients, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Recipe, type Slot } from '@/lib/meals'
+import { dateKey, dateLabel, fmt, fmtGrams, kinds, monday, nutrients, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Recipe, type Slot } from '@/lib/meals'
 
 type View = 'home' | Section
 type Editor = {type:'category'} | {type:'ingredient'; item?:Ingredient} | {type:'recipe'; item?:Recipe} | {type:'plan'; day:string; slot:Slot}
@@ -260,15 +260,27 @@ function RecipeFields({recipe,kind,ingredients}:{recipe?:Recipe;kind:Kind;ingred
     <FieldLabel label="Photo (facultative, 5 Mo maximum)"><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className={control}/></FieldLabel>
     <p className="-mt-2 text-sm text-soft">Ajoute une photo de ton plat : le lien du fichier est public.</p>
     {recipe?.photo && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="removePhoto" className="size-4 accent-leaf"/> Retirer la photo de la fiche</label>}
-    <fieldset className="grid gap-2">
+    <fieldset className="grid gap-2" aria-describedby="recipe-weight-help">
       <legend className="mb-2 font-semibold">Ingrédients</legend>
+      <p id="recipe-weight-help" className="text-sm text-soft">Saisis la quantité en cru ou en cuit. Les deux poids s’affichent selon l’équivalence définie dans l’onglet Ingrédients.</p>
       {!ingredients.length && <p className="text-sm text-soft">Ajoute d’abord des aliments dans l’onglet Ingrédients.</p>}
-      {lines.map((line,index) => <div key={line.key} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">
+      {lines.map((line,index) => {
+        const item = ingredients.find(ingredient => ingredient.id === line.ingredient)
+        const showWeights = item && Number.isFinite(line.grams) && line.grams > 0
+        return <div key={line.key} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-xl border border-line bg-[#282b22] p-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
         <div className="col-span-3 sm:col-span-1"><FieldLabel label="Ingrédient"><select name="ingredient" className={control} value={line.ingredient} required onChange={e => change(index,{ingredient:e.target.value})}><option value="">Choisir…</option>{ingredients.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></FieldLabel></div>
         <FieldLabel label="Quantité (g)"><input name="grams" type="number" step="any" min=".01" max="100000" required className={control} value={line.grams || ''} onChange={e => change(index,{grams:Number(e.target.value)})}/></FieldLabel>
         <FieldLabel label="État"><select name="state" className={control} value={line.state} onChange={e => change(index,{state:e.target.value as Line['state']})}><option value="raw">Cru</option><option value="cooked">Cuit</option></select></FieldLabel>
         <button type="button" className={`${secondary} !px-3`} aria-label={`Retirer l’ingrédient ${index+1}`} onClick={() => setLines(lines.filter((_,i) => i !== index))}><Icon name="close"/></button>
-      </div>)}
+        {showWeights && <dl className="col-span-full grid grid-cols-2 gap-2 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 rounded-md bg-ink px-2.5 py-2">
+            <dt className="text-soft">Poids cru</dt><dd className="font-semibold text-leaf tabular-nums">{fmtGrams(weight(line,item,'raw'))}</dd>
+          </div>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 rounded-md bg-ink px-2.5 py-2">
+            <dt className="text-soft">Poids cuit</dt><dd className="font-semibold text-leaf tabular-nums">{fmtGrams(weight(line,item,'cooked'))}</dd>
+          </div>
+        </dl>}
+      </div>})}
       <button type="button" disabled={!ingredients.length || lines.length >= 60} className={`${secondary} justify-self-start`} onClick={() => setLines([...lines,{key:row.current++,ingredient:ingredients.length === 1 ? ingredients[0].id : '',grams:100,state:'raw'}])}><Icon name="plus"/> Ajouter un ingrédient</button>
     </fieldset>
     <table className="w-full rounded-lg border border-line text-sm"><caption className="pb-2 text-left font-semibold">Valeurs pour la recette entière</caption><thead className="bg-[#2e3427] text-leaf"><tr>{nutrients.map(([key,label]) => <th key={key} scope="col" className="px-1 py-2 font-semibold">{label}</th>)}</tr></thead><tbody><tr>{nutrients.map(([key,,unit]) => <td key={key} className="px-1 py-2 text-center">{fmt(sum[key])} {unit}</td>)}</tr></tbody></table>
@@ -293,12 +305,13 @@ function Shopping({data,plans,title,detail,prefix,pending,toggle}:CheckProps & {
   const categories = [...data.categories,{name:'Sans catégorie',id:null}]
   const done = [...quantities.keys()].filter(item => data.checks.includes(`${prefix}:${item.id}`)).length
   return <section className={`${surface} p-4 sm:p-5`}><h2 className="font-display text-xl sm:text-2xl">{title}</h2><p className="mt-1 text-sm text-soft first-letter:uppercase">{detail}</p><p className="mt-2 text-sm font-semibold text-leaf">{done} / {quantities.size} article(s) coché(s)</p>
+    <p className="mt-1 text-sm text-soft">Toutes les quantités à acheter sont exprimées en poids cru, même si la recette indique un poids cuit.</p>
     {quantities.size ? <div className="mt-4 grid gap-3">{categories.map(category => {
       const rows = [...quantities.entries()].filter(([item]) => (data.categories.some(c => c.id === item.category) ? item.category : null) === category.id).sort(([a],[b]) => a.name.localeCompare(b.name,'fr'))
       if (!rows.length) return null
       return <div key={category.id ?? 'none'}><h3 className="rounded-md bg-[#303428] px-3 py-2 text-sm font-bold text-leaf">{category.name}</h3>{rows.map(([item,grams]) => {
         const key = `${prefix}:${item.id}`, checked = data.checks.includes(key)
-        return <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-line px-2 text-sm"><input type="checkbox" checked={checked} disabled={pending} onChange={e => toggle(key,e.target.checked)} className="size-4 shrink-0 accent-leaf"/><span className={`grow ${checked ? 'text-soft line-through' : ''}`}>{item.name}</span><span className="shrink-0 text-soft">{fmt(grams)} g cru</span></label>
+        return <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-line px-2 text-sm"><input type="checkbox" checked={checked} disabled={pending} onChange={e => toggle(key,e.target.checked)} className="size-4 shrink-0 accent-leaf"/><span className={`min-w-0 grow wrap-anywhere ${checked ? 'text-soft line-through' : ''}`}>{item.name}</span><span className="shrink-0 text-soft tabular-nums">{fmtGrams(grams)} cru</span></label>
       })}</div>
     })}</div> : <p className="mt-4 border-t border-line pt-4 text-sm text-soft">Aucun ingrédient à acheter pour cette période. Ajoute au planning des recettes contenant des ingrédients.</p>}
   </section>

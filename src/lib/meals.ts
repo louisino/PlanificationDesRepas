@@ -27,6 +27,8 @@ export const monday = (date: Date) => plusDays(date, -((date.getDay() + 6) % 7))
 export const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
 export const dateLabel = (date: Date, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' }) => date.toLocaleDateString('fr-FR', options)
 export const fmt = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
+export const fmtGrams = (value: number) =>
+  value > 0 && value < .01 ? '< 0,01 g' : `${value.toLocaleString('fr-FR', {maximumFractionDigits: 2})} g`
 export function weight(line: Line, item: Ingredient, target: 'raw' | 'cooked') {
   return line.state === target ? line.grams : line.grams * item[target] / item[line.state]
 }
