@@ -1,0 +1,7 @@
+{
+  "operationId": "9a746fc1-eed5-872e-9437-b8a36aaddba7",
+  "targetTemplate": "ReactNextJsWithPayloadV1",
+  "startingRef": "refs/heads/main",
+  "startingSha": "ca6c530d70ce2da633dddfc3555601f2c90b72f2",
+  "preTransitionSha": "f2f57acb522f81be409e6cb6edff93ae10200d34"
+}
