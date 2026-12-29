@@ -57,13 +57,10 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   },[])
   const mondayNext = plusDays(monday(today),7)
   const sundayNext = plusDays(mondayNext,6)
-  const monthStart = new Date(today.getFullYear(),today.getMonth()+1,1,12)
-  const monthEnd = new Date(today.getFullYear(),today.getMonth()+2,0,12)
   const current = sections.find(section => section.id === view)
   const visibleIngredients = data.ingredients.filter(item => (!category || String(item.category ?? '') === category) && item.name.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr')))
   const visibleRecipes = data.recipes.filter(item => item.types.includes(kind) && recipeVisible(item.audience,profile))
   const weeklyMeals = (key:Profile, withBreakfast = false) => data.profiles[key].plans.filter(plan => (withBreakfast || plan.slot !== 'breakfast') && plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
-  const monthlyMeals = (key:Profile) => data.profiles[key].plans.filter(plan => plan.slot === 'breakfast' && plan.day >= dateKey(monthStart) && plan.day <= dateKey(monthEnd))
   const currentTitle = current?.title ?? 'Vue d’ensemble'
   const go = (next:View) => {
     setView(next)
@@ -211,8 +208,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         {view === 'shopping' && <div className="grid gap-4 lg:grid-cols-2">
           {profiles.map(([key,label]) => <section key={key} aria-labelledby={`courses-${key}`} className="grid min-w-0 content-start gap-3">
             <h2 id={`courses-${key}`} className="font-display text-2xl">À acheter par {label}</h2>
-            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key,key === 'lucia')} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · ${key === 'lucia' ? 'petits déjeuners inclus' : 'hors petits déjeuners'}`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
-            {key === 'louis' && <Shopping data={data} checks={data.profiles[key].checks} plans={monthlyMeals(key)} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle(key)}/>}
+            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key,true)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · petits déjeuners inclus`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
           </section>)}
         </div>}
         {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile,profile === 'lucia')} withBreakfast={profile === 'lucia'} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
