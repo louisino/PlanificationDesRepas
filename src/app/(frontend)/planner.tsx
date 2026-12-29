@@ -60,7 +60,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   const current = sections.find(section => section.id === view)
   const visibleIngredients = data.ingredients.filter(item => (!category || String(item.category ?? '') === category) && item.name.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr')))
   const visibleRecipes = data.recipes.filter(item => item.types.includes(kind) && recipeVisible(item.audience,profile))
-  const weeklyMeals = (key:Profile, withBreakfast = false) => data.profiles[key].plans.filter(plan => (withBreakfast || plan.slot !== 'breakfast') && plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
+  const weeklyMeals = (key:Profile) => data.profiles[key].plans.filter(plan => plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
   const currentTitle = current?.title ?? 'Vue d’ensemble'
   const go = (next:View) => {
     setView(next)
@@ -208,10 +208,10 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         {view === 'shopping' && <div className="grid gap-4 lg:grid-cols-2">
           {profiles.map(([key,label]) => <section key={key} aria-labelledby={`courses-${key}`} className="grid min-w-0 content-start gap-3">
             <h2 id={`courses-${key}`} className="font-display text-2xl">À acheter par {label}</h2>
-            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key,true)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · petits déjeuners inclus`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
+            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · petits déjeuners inclus`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
           </section>)}
         </div>}
-        {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile,profile === 'lucia')} withBreakfast={profile === 'lucia'} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
+        {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile)} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
         {view === 'myself' && <NutritionGoals key={profile} profile={profile} savedGoals={data.profiles[profile].goals} />}
       </>}
       <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-sm text-soft"><span className="flex items-center gap-2"><Icon name="ingredients" className="size-4 text-leaf"/> Mon carnet de repas</span><span className="flex items-center gap-2"><Icon name="lock" className="size-4"/> Carnet associé à ce navigateur</span></footer>
@@ -445,13 +445,13 @@ function Shopping({data,plans,checks,title,detail,prefix,pending,toggle}:CheckPr
   </section>
 }
 
-function Preparation({data,plans,checks,withBreakfast,sunday,next,end,pending,toggle}:CheckProps & {withBreakfast:boolean;sunday:Date;next:Date;end:Date}) {
+function Preparation({data,plans,checks,sunday,next,end,pending,toggle}:CheckProps & {sunday:Date;next:Date;end:Date}) {
   const batches = data.recipes.flatMap(recipe => {
     const uses = plans.filter(plan => plan.recipe === recipe.id)
     return uses.length ? [{recipe,uses}] : []
   }).sort((a,b) => a.uses[0].day.localeCompare(b.uses[0].day))
   return <section className={`${surface} p-4 sm:p-5`}>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-2xl">Dimanche {dateLabel(sunday)}, après-midi</h2><p className="mt-1 text-sm text-soft">Pour les repas du {range(next,end)}, {withBreakfast ? 'petits déjeuners inclus' : 'hors petits déjeuners'}.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{batches.length} recette(s) · {plans.length} repas</span></div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-2xl">Dimanche {dateLabel(sunday)}, après-midi</h2><p className="mt-1 text-sm text-soft">Pour les repas du {range(next,end)}, petits déjeuners inclus.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{batches.length} recette(s) · {plans.length} repas</span></div>
     {batches.length ? <><p className="mb-3 text-sm text-soft">Les recettes identiques sont regroupées. Chaque repas prévu compte une recette entière.</p><div className="overflow-x-auto rounded-lg border border-line"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-[#303428] text-leaf"><tr>{['Fait','Recette','Étape','Repas prévus / conservation'].map(label => <th scope="col" key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody>
     {batches.flatMap(({recipe,uses}) => {
       const steps = recipe.steps.length ? recipe.steps : ['Aucune étape renseignée dans la fiche.']
@@ -460,8 +460,8 @@ function Preparation({data,plans,checks,withBreakfast,sunday,next,end,pending,to
         return <tr key={key} className="border-t border-line align-top"><td className="px-2"><label className="flex min-h-11 items-center justify-center"><input aria-label={`${recipe.title}, étape ${index+1}`} type="checkbox" checked={checks.includes(key)} disabled={pending || !recipe.steps.length} onChange={e => toggle(key,e.target.checked)} className="size-4 accent-leaf"/></label></td><th scope="row" className="px-3 py-3 font-semibold">{recipe.title} <span className="block text-soft">× {uses.length}</span>{index === 0 && recipe.lines.map((line,i) => {
           const item = data.ingredients.find(ingredient => ingredient.id === line.ingredient)
           return item && <span key={i} className="block font-normal text-soft">{fmt(line.grams * uses.length)} g {line.state === 'raw' ? 'cru' : 'cuit'} · {item.name}</span>
-        })}</th><td className="max-w-[440px] px-3 py-3">{index+1}. {step}</td><td className="px-3 py-3 text-soft">{index === 0 && <>{uses.map(use => dateLabel(fromKey(use.day),{weekday:'short',day:'numeric'})).join(' · ')}<span className="mt-1 block">Frigo : {recipe.fridge || '—'}<br/>Congélateur : {recipe.freezer || '—'}</span></>}</td></tr>
+        })}</th><td className="max-w-[440px] px-3 py-3">{index+1}. {step}</td><td className="px-3 py-3 text-soft">{index === 0 && <>{uses.map(use => `${dateLabel(fromKey(use.day),{weekday:'short',day:'numeric'})}${use.slot === 'breakfast' ? ' (petit déjeuner)' : ''}`).join(' · ')}<span className="mt-1 block">Frigo : {recipe.fridge || '—'}<br/>Congélateur : {recipe.freezer || '—'}</span></>}</td></tr>
       })
-    })}</tbody></table></div></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucun repas à préparer pour le moment. {withBreakfast ? 'Ajoute tes repas et petits déjeuners au planning de la semaine prochaine.' : 'Planifie tes déjeuners, dîners et collations de la semaine prochaine.'}</p>}
+    })}</tbody></table></div></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucun repas à préparer pour le moment. Ajoute tes repas et petits déjeuners au planning de la semaine prochaine.</p>}
   </section>
 }
