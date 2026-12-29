@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@/payload.config'
-import { empty, kinds, slots, dateKey, type Data } from '@/lib/meals'
+import { empty, kinds, slots, dateKey, recipeTypes, removedRecipeSlots, plannedTypeError, type Data } from '@/lib/meals'
 import type { MealIngredient, MealRecipe } from '@/payload-types'
 
 const cookieName = 'carnet-repas'
@@ -27,8 +27,8 @@ export async function loadMeals(): Promise<{data: Data; error?: string}> {
     return {data: {
       categories: categories.docs.map(({id,name}) => ({id,name})),
       ingredients: ingredients.docs.map(({id,name,category,raw,cooked,basis,kcal,protein,carbs,fat}) => ({id,name,category: category ? rel(category) : null,raw,cooked,basis,kcal,protein,carbs,fat})),
-      recipes: recipes.docs.map(({id,title,kind,photo,lines,steps,fridge,freezer}) => ({
-        id,title,kind,photo: typeof photo === 'object' ? photo?.url : null,fridge,freezer,
+      recipes: recipes.docs.map(({id,title,kind,extraKinds,photo,lines,steps,fridge,freezer}) => ({
+        id,title,types:recipeTypes({kind,extraKinds}),photo: typeof photo === 'object' ? photo?.url : null,fridge,freezer,
         lines: (lines ?? []).flatMap(line => line.ingredient ? [{ingredient:rel(line.ingredient), grams:line.grams, state:line.state}] : []),
         steps: (steps ?? []).map(step => step.instruction),
       })),
@@ -89,8 +89,10 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
       if (id) await payload.update({...opts, collection:'meal-ingredients', id, data})
       else await payload.create({...opts, collection:'meal-ingredients', data:{...data,owner:token}})
     } else if (op === 'recipe') {
-      const kind = kinds.find(([key]) => key === form.get('kind'))?.[0]
-      if (!kind) return {error:'Choisis un type de recette.'}
+      const submitted = form.getAll('recipeType')
+      const selected = kinds.map(([key]) => key).filter(key => submitted.includes(key))
+      if (!selected.length || selected.length !== submitted.length) return {error:'Choisis au moins un type de recette valide.'}
+      let kind = selected[0]
       const ingredientIDs = form.getAll('ingredient')
       const amounts = form.getAll('grams')
       const states = form.getAll('state')
@@ -100,9 +102,11 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
       await Promise.all([...new Set(lines.map(l => l.ingredient))].map(ingredient => payload.findByID({...opts, collection:'meal-ingredients', id:ingredient, depth:0})))
       if (id) {
         const previous = await payload.findByID({...opts, collection:'meal-recipes', id, depth:0})
-        if (previous.kind !== kind && (await payload.find({...opts, collection:'meal-plans', where:{recipe:{equals:id}}, limit:1})).docs.length) return {error:'Retire d’abord cette recette du planning pour changer son type.'}
+        if (selected.includes(previous.kind)) kind = previous.kind
+        const removed = removedRecipeSlots(recipeTypes(previous), selected)
+        if (removed.length && (await payload.find({...opts, collection:'meal-plans', where:{recipe:{equals:id},slot:{in:removed}}, limit:1})).docs.length) return {error:plannedTypeError}
       }
-      const data = { title:text(form.get('title'),120), kind, lines, steps, fridge:get('fridge'), freezer:get('freezer') } satisfies Partial<MealRecipe>
+      const data = { title:text(form.get('title'),120), kind, extraKinds:selected.filter(key => key !== kind), lines, steps, fridge:get('fridge'), freezer:get('freezer') } satisfies Partial<MealRecipe>
       const image = form.get('photo')
       let photo: string | null | undefined = form.get('removePhoto') === 'on' ? null : undefined
       if (image instanceof File && image.size) {
@@ -128,7 +132,7 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
         if (previous) await payload.delete({...opts, collection:'meal-plans', id:previous.id})
       } else {
         const doc = await payload.findByID({...opts, collection:'meal-recipes', id:recipe, depth:0})
-        if (doc.kind !== slot[2]) return {error:'Cette recette ne correspond pas à ce repas.'}
+        if (!recipeTypes(doc).includes(slot[2])) return {error:'Cette recette ne correspond pas à ce repas.'}
         if (previous) await payload.update({...opts, collection:'meal-plans', id:previous.id, data:{day,slot:slot[0],recipe}})
         else await payload.create({...opts, collection:'meal-plans', data:{day,slot:slot[0],recipe,owner:token}})
       }
@@ -142,7 +146,7 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
     } else return {error:'Action inconnue.'}
     return {}
   } catch (error) {
-    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.'].includes(error.message)) return {error:error.message}
+    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.', plannedTypeError].includes(error.message)) return {error:error.message}
     return {error:"Impossible d’enregistrer pour le moment. Vérifie tes données et réessaie."}
   }
 }

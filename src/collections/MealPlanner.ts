@@ -1,5 +1,5 @@
 import type { Access, CollectionConfig, Field, PayloadRequest } from 'payload'
-import { kinds, slots, nutrients } from '../lib/meals'
+import { kinds, slots, nutrients, recipeTypes, removedRecipeSlots, plannedTypeError } from '../lib/meals'
 
 const owner = (req: PayloadRequest) => typeof req.context?.mealOwner === 'string' ? req.context.mealOwner : ''
 const read: Access = ({ req }) => owner(req) ? { owner: { equals: owner(req) } } : req.user?.collection === 'admins'
@@ -37,6 +37,7 @@ MealIngredients.hooks?.beforeChange?.push(async ({data,req}) => {
 export const MealRecipes = base('meal-recipes', 'title', [
   { name: 'title', type: 'text', maxLength: 120, required: true },
   { name: 'kind', type: 'select', required: true, options: kinds.map(([value, label]) => ({value, label})) },
+  { name: 'extraKinds', label: 'Types supplémentaires', type: 'select', hasMany: true, options: kinds.map(([value, label]) => ({value, label})) },
   { name: 'photo', type: 'upload', relationTo: 'media' },
   { name: 'lines', type: 'array', maxRows: 60, fields: [
     { name: 'ingredient', type: 'relationship', relationTo: 'meal-ingredients', required: true },
@@ -52,9 +53,17 @@ MealRecipes.hooks?.beforeChange?.push(async ({data,originalDoc,req}) => {
     const ids = new Set<string>(data.lines.map(line => line.ingredient))
     await Promise.all([...ids].map(id => req.payload.findByID({collection:'meal-ingredients', id,depth:0,overrideAccess:false,req})))
   }
-  if (originalDoc && data.kind && data.kind !== originalDoc.kind) {
-    const result = await req.payload.find({collection:'meal-plans',where:{recipe:{equals:originalDoc.id}},limit:1,depth:0,overrideAccess:false,req})
-    if (result.docs.length) throw new Error('Retire cette recette du planning avant de changer son type.')
+  const kind = data.kind ?? originalDoc?.kind
+  if (kind && data.extraKinds != null) {
+    data.extraKinds = [...new Set(data.extraKinds)].filter(type => type !== kind)
+  }
+  if (originalDoc && kind) {
+    const extraKinds = data.extraKinds === undefined ? originalDoc.extraKinds : data.extraKinds
+    const removed = removedRecipeSlots(recipeTypes(originalDoc), recipeTypes({kind, extraKinds}))
+    if (removed.length) {
+      const result = await req.payload.find({collection:'meal-plans',where:{recipe:{equals:originalDoc.id},slot:{in:removed}},limit:1,depth:0,overrideAccess:false,req})
+      if (result.docs.length) throw new Error(plannedTypeError)
+    }
   }
   return data
 })
@@ -67,7 +76,7 @@ MealPlans.indexes = [{ fields: ['owner', 'day', 'slot'], unique: true }]
 MealPlans.hooks?.beforeChange?.push(async ({data, originalDoc, req}) => {
   const slot = slots.find(([key]) => key === (data.slot ?? originalDoc?.slot))
   const recipe = await req.payload.findByID({ collection: 'meal-recipes', id: data.recipe ?? originalDoc?.recipe, depth: 0, overrideAccess: false, req })
-  if (!slot || slot[2] !== recipe.kind) throw new Error('Cette recette ne correspond pas à ce repas.')
+  if (!slot || !recipeTypes(recipe).includes(slot[2])) throw new Error('Cette recette ne correspond pas à ce repas.')
   return data
 })
 export const MealChecks = base('meal-checks', 'key', [

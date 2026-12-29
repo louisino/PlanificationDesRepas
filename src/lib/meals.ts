@@ -15,9 +15,13 @@ export type Slot = typeof slots[number][0]
 export type ID = string | number
 export type Ingredient = { id: ID; name: string; category?: ID | null; raw: number; cooked: number; basis: 'raw' | 'cooked'; kcal: number; protein: number; carbs: number; fat: number }
 export type Line = { ingredient: ID; grams: number; state: 'raw' | 'cooked' }
-export type Recipe = { id: ID; title: string; kind: Kind; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
+export type Recipe = { id: ID; title: string; types: Kind[]; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
 export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[] }
 export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [] }
+export const recipeTypes = (recipe: {kind: Kind; extraKinds?: Kind[] | null}): Kind[] => [...new Set([recipe.kind, ...(recipe.extraKinds ?? [])])]
+export const removedRecipeSlots = (previous: Kind[], next: Kind[]): Slot[] =>
+  slots.filter(([, , type]) => previous.includes(type) && !next.includes(type)).map(([slot]) => slot)
+export const plannedTypeError = 'Ce type est utilisé dans le planning. Retire ou remplace les repas concernés avant de le décocher.'
 export const plusDays = (date: Date, amount: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount, 12)
 export const monday = (date: Date) => plusDays(date, -((date.getDay() + 6) % 7))
 export const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')

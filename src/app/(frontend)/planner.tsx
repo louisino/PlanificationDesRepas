@@ -45,7 +45,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   const monthEnd = new Date(today.getFullYear(),today.getMonth()+2,0,12)
   const current = sections.find(section => section.id === view)
   const visibleIngredients = data.ingredients.filter(item => (!category || String(item.category ?? '') === category) && item.name.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr')))
-  const visibleRecipes = data.recipes.filter(item => item.kind === kind)
+  const visibleRecipes = data.recipes.filter(item => item.types.includes(kind))
   const weeklyMeals = data.plans.filter(plan => plan.slot !== 'breakfast' && plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
   const monthlyMeals = data.plans.filter(plan => plan.slot === 'breakfast' && plan.day >= dateKey(monthStart) && plan.day <= dateKey(monthEnd))
   const currentTitle = current?.title ?? 'Vue d’ensemble'
@@ -63,7 +63,10 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         const result = await saveMeal(fields)
         if (result.error) {setError(result.error);return}
         if (closeOnSuccess) {
-          if (fields.get('op') === 'recipe') setKind(fields.get('kind') as Kind)
+          if (fields.get('op') === 'recipe' && !fields.getAll('recipeType').includes(kind)) {
+            const nextKind = kinds.find(([key]) => fields.getAll('recipeType').includes(key))?.[0]
+            if (nextKind) setKind(nextKind)
+          }
           close()
         }
         router.refresh()
@@ -207,6 +210,7 @@ function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor
   }
   const item = editor.type === 'ingredient' ? editor.item : undefined
   const slotInfo = editor.type === 'plan' ? slots.find(([key]) => key === editor.slot) : undefined
+  const eligibleRecipes = slotInfo ? data.recipes.filter(recipe => recipe.types.includes(slotInfo[2])) : []
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={event => {event.preventDefault(); if(!pending)close()}} className="fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,680px)] overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-paper shadow-2xl backdrop:bg-black/65 [color-scheme:dark]">
     <form onSubmit={submit} className="p-4 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display text-2xl" id="editor-title">{title}</h2><button type="button" aria-label="Fermer" onClick={close} disabled={pending} className={`${secondary} !px-3`}><Icon name="close"/></button></div>
@@ -224,9 +228,9 @@ function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor
           <input type="hidden" name="day" value={editor.day}/><input type="hidden" name="slot" value={editor.slot}/>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-semibold">Recette</legend>
-            {[{id:'',title:'Aucun repas prévu'}, ...data.recipes.filter(recipe => recipe.kind === slotInfo?.[2])].map(option => <label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink px-3 text-sm has-checked:border-leaf"><input type="radio" name="recipe" value={option.id} defaultChecked={(data.plans.find(p => p.slot === editor.slot && p.day === editor.day)?.recipe ?? '') === option.id} className="size-4 accent-leaf"/>{option.title}</label>)}
+            {[{id:'',title:'Aucun repas prévu'}, ...eligibleRecipes].map(option => <label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink px-3 text-sm has-checked:border-leaf"><input type="radio" name="recipe" value={option.id} defaultChecked={(data.plans.find(p => p.slot === editor.slot && p.day === editor.day)?.recipe ?? '') === option.id} className="size-4 accent-leaf"/>{option.title}</label>)}
           </fieldset>
-          {!data.recipes.some(recipe => recipe.kind === slotInfo?.[2]) && <p className="text-sm text-soft">Crée une fiche dans le type de recette correspondant pour pouvoir la sélectionner.</p>}
+          {!eligibleRecipes.length && <p className="text-sm text-soft">Crée une fiche dans le type de recette correspondant pour pouvoir la sélectionner.</p>}
         </>}
       </div>
       {error && <p role="alert" className="mt-4 rounded-lg bg-[#49312b] p-3 text-sm">{error}</p>}
@@ -242,10 +246,16 @@ function RecipeFields({recipe,kind,ingredients}:{recipe?:Recipe;kind:Kind;ingred
   const sum = totals(lines,ingredients)
   const change = (index:number,part:Partial<Line>) => setLines(lines.map((line,i) => i === index ? {...line,...part} : line))
   return <>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <FieldLabel label="Titre"><input autoFocus name="title" defaultValue={recipe?.title} className={control} maxLength={120} required placeholder="Ex. Pâtes aux légumes"/></FieldLabel>
-      <FieldLabel label="Type de recette"><select name="kind" defaultValue={recipe?.kind ?? kind} className={control}>{kinds.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></FieldLabel>
-    </div>
+    <FieldLabel label="Titre"><input autoFocus name="title" defaultValue={recipe?.title} className={control} maxLength={120} required placeholder="Ex. Pâtes aux légumes"/></FieldLabel>
+    <fieldset aria-describedby="recipe-type-help">
+      <legend className="text-sm font-semibold">Types de recette</legend>
+      <p id="recipe-type-help" className="mt-1 mb-2 text-sm text-soft">Coche un ou plusieurs types. La fiche apparaîtra dans chaque onglet sélectionné.</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {kinds.map(([key,label]) => <label key={key} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line bg-ink px-2.5 py-2 text-sm has-checked:border-leaf has-checked:bg-[#323a2b] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-leaf sm:px-3">
+          <input type="checkbox" name="recipeType" value={key} defaultChecked={(recipe?.types ?? [kind]).includes(key)} className="size-4 shrink-0 accent-leaf"/>{label}
+        </label>)}
+      </div>
+    </fieldset>
     {recipe?.photo && <RecipePhoto recipe={recipe}/>}
     <FieldLabel label="Photo (facultative, 5 Mo maximum)"><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className={control}/></FieldLabel>
     <p className="-mt-2 text-sm text-soft">Ajoute une photo de ton plat : le lien du fichier est public.</p>
