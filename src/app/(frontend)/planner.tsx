@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import { CardArt, HeroArt, Icon, sections, type Section } from './meal-art'
 import { saveMeal } from './meal-actions'
-import { carbsFromCalories, dailyReferences, dateKey, dateLabel, fmt, fmtGoal, fmtGrams, goalInput, kcalFromMacros, kinds, macroEnergy, monday, nutrients, parisDay, parseGoal, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Nutrition, type Recipe, type Slot } from '@/lib/meals'
+import { carbsFromCalories, dailyReferences, dateKey, dateLabel, fmt, fmtGoal, fmtGrams, goalInput, isProfile, kcalFromMacros, kinds, macroEnergy, monday, nutrients, parisDay, parseGoal, plusDays, profileNames, profiles, recipeAudiences, recipeVisible, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Nutrition, type Profile, type ProfileData, type Recipe, type Slot } from '@/lib/meals'
 
 type View = 'home' | Section
 type Editor = {type:'category'} | {type:'ingredient'; item?:Ingredient} | {type:'recipe'; item?:Recipe} | {type:'plan'; day:string; slot:Slot}
@@ -32,19 +32,28 @@ const range = (start:Date,end:Date) => `${dateLabel(start)} – ${dateLabel(end)
 export default function Planner({data,loadError,timestamp}:{data:Data;loadError?:string;timestamp:number}) {
   const router = useRouter()
   const [view,setView] = useState<View>('home')
+  const [profile,setProfile] = useState<Profile>('louis')
+  const [viewingOther,setViewingOther] = useState(false)
   const [editor,setEditor] = useState<Editor | null>(null)
   const [kind,setKind] = useState<Kind>('breakfast')
   const [category,setCategory] = useState('')
   const [query,setQuery] = useState('')
   const [error,setError] = useState('')
   const [pending,start] = useTransition()
-  const goals = data.goals ?? dailyReferences
+  const other = profile === 'louis' ? 'lucia' : 'louis'
+  const planningProfile = viewingOther ? other : profile
+  const planData = data.profiles[planningProfile]
+  const goals = planData.goals ?? dailyReferences
   const [today,setToday] = useState(() => fromKey(parisDay(new Date(timestamp))))
   const [week,setWeek] = useState(() => monday(today))
   useEffect(() => {
     const now = new Date()
     setToday(now)
     setWeek(monday(now))
+    try {
+      const saved = sessionStorage.getItem('carnet-profil')
+      if (isProfile(saved)) setProfile(saved)
+    } catch { /* The profile selector still works in this tab without storage. */ }
   },[])
   const mondayNext = plusDays(monday(today),7)
   const sundayNext = plusDays(mondayNext,6)
@@ -52,14 +61,21 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   const monthEnd = new Date(today.getFullYear(),today.getMonth()+2,0,12)
   const current = sections.find(section => section.id === view)
   const visibleIngredients = data.ingredients.filter(item => (!category || String(item.category ?? '') === category) && item.name.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr')))
-  const visibleRecipes = data.recipes.filter(item => item.types.includes(kind))
-  const weeklyMeals = data.plans.filter(plan => plan.slot !== 'breakfast' && plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
-  const monthlyMeals = data.plans.filter(plan => plan.slot === 'breakfast' && plan.day >= dateKey(monthStart) && plan.day <= dateKey(monthEnd))
+  const visibleRecipes = data.recipes.filter(item => item.types.includes(kind) && recipeVisible(item.audience,profile))
+  const weeklyMeals = (key:Profile, withBreakfast = false) => data.profiles[key].plans.filter(plan => (withBreakfast || plan.slot !== 'breakfast') && plan.day >= dateKey(mondayNext) && plan.day <= dateKey(sundayNext))
+  const monthlyMeals = (key:Profile) => data.profiles[key].plans.filter(plan => plan.slot === 'breakfast' && plan.day >= dateKey(monthStart) && plan.day <= dateKey(monthEnd))
   const currentTitle = current?.title ?? 'Vue d’ensemble'
   const go = (next:View) => {
     setView(next)
+    setViewingOther(false)
     setError('')
     window.scrollTo(0,0)
+  }
+  const switchProfile = (next:Profile) => {
+    setProfile(next)
+    setViewingOther(false)
+    setError('')
+    try { sessionStorage.setItem('carnet-profil',next) } catch { /* Keep the in-memory selection. */ }
   }
   const open = (next:Editor) => {setError(''); setEditor(next)}
   const close = () => {setError(''); setEditor(null)}
@@ -82,7 +98,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
       }
     })
   }
-  const toggle = (key:string, checked:boolean) => save(opFields('check',{key,checked:String(checked)}),false)
+  const toggle = (target:Profile) => (key:string, checked:boolean) => save(opFields('check',{profile:target,key,checked:String(checked)}),false)
 
   return <div className="min-h-screen bg-ink font-sans text-paper [color-scheme:dark]">
     <header className="border-b border-line bg-[#1d1e1b]">
@@ -95,6 +111,9 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
           <button onClick={() => go('home')} aria-current={view === 'home' ? 'page' : undefined} className={`grid min-h-11 min-w-11 place-items-center rounded-lg ${view === 'home' ? 'bg-[#33372a] text-leaf' : 'text-soft hover:bg-panel'}`} aria-label="Vue d’ensemble"><Icon name="home" /></button>
           {sections.map(({id,title}) => <button key={id} onClick={() => go(id)} aria-current={view === id ? 'page' : undefined} className={`min-h-11 rounded-lg px-2.5 text-sm font-medium sm:px-3 ${view === id ? 'bg-[#33372a] text-leaf' : 'text-soft hover:bg-panel hover:text-paper'}`}>{title}</button>)}
         </nav>
+        <div role="group" aria-label="Profil actif" className="inline-flex rounded-xl border border-line bg-ink p-0.5">
+          {profiles.map(([key,label]) => <button key={key} type="button" aria-pressed={profile === key} onClick={() => switchProfile(key)} className={`min-h-11 rounded-lg px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf ${profile === key ? 'bg-leaf text-[#222a1a]' : 'text-soft hover:bg-panel hover:text-paper'}`}>{label}</button>)}
+        </div>
       </div>
     </header>
     <main className="mx-auto max-w-[1200px] px-4 pt-6 pb-8 sm:px-8 sm:pt-8">
@@ -137,7 +156,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         </div>
       </> : <>
         <section className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div><p className="mb-2 text-sm font-bold tracking-[.14em] text-leaf uppercase">{current?.tag}</p><h1 className="font-display text-4xl font-semibold sm:text-5xl">{currentTitle}</h1><p className="mt-2 text-sm text-soft">{current?.description}</p></div>
+          <div><p className="mb-2 text-sm font-bold tracking-[.14em] text-leaf uppercase">{current?.tag}{(view === 'recipes' || view === 'prep' || view === 'myself') && ` · ${profileNames[profile]}`}</p><h1 className="font-display text-4xl font-semibold sm:text-5xl">{currentTitle}</h1><p className="mt-2 text-sm text-soft">{current?.description}</p></div>
           {view === 'ingredients' && <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => open({type:'category'})}><Icon name="plus"/> Catégorie</button><button className={primary} onClick={() => open({type:'ingredient'})}><Icon name="plus"/> Ingrédient</button></div>}
           {view === 'recipes' && <button className={primary} onClick={() => open({type:'recipe'})}><Icon name="plus"/> Nouvelle fiche</button>}
         </section>
@@ -156,6 +175,10 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
           {visibleRecipes.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{visibleRecipes.map(item => <button key={item.id} className={`${surface} overflow-hidden text-left hover:border-leaf`} onClick={() => open({type:'recipe',item})}><RecipePhoto key={item.photo ?? 'empty'} recipe={item}/><div className="p-4"><h2 className="font-display text-xl">{item.title}</h2><p className="mt-2 text-sm text-soft">{fmt(totals(item.lines,data.ingredients).kcal)} kcal · {item.lines.length} ingrédient(s) · {item.steps.length} étape(s)</p></div></button>)}</div> : <Empty icon="recipes" title="Aucune fiche dans cet onglet" text="Crée une fiche pour relier tes ingrédients, calculer les apports et noter les étapes de préparation."/>}
         </>}
         {view === 'planning' && <>
+          <div className={`${surface} mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+            <div aria-live="polite"><p className="font-semibold text-paper">Planning de {profileNames[planningProfile]}</p><p className="mt-1 text-sm text-soft">{viewingOther ? 'Consultation uniquement' : 'Ton planning est modifiable.'}</p></div>
+            <button type="button" className={secondary} onClick={() => setViewingOther(value => !value)}>{viewingOther ? 'Revenir à mon planning' : `Voir le planning de ${profileNames[other]}`}</button>
+          </div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <button className={`${secondary} !px-3`} aria-label="Semaine précédente" onClick={() => setWeek(plusDays(week,-7))}><Icon name="left"/></button>
@@ -166,18 +189,19 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
           </div>
           <div className={`${surface} mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3`}>
             <div><h3 className="font-semibold text-leaf">Objectifs journaliers</h3><p className="mt-1 text-sm text-soft">{nutrients.map(([key,label,unit]) => `${label} : ${fmtGoal(goals[key])} ${unit}`).join(' · ')}</p></div>
-            <button type="button" className={secondary} onClick={() => go('myself')}>Modifier dans Myself <Icon name="arrow" className="size-4"/></button>
+            {!viewingOther && <button type="button" className={secondary} onClick={() => go('myself')}>Modifier dans Myself <Icon name="arrow" className="size-4"/></button>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">{Array.from({length:7},(_, index) => {
             const date = plusDays(week,index), day = dateKey(date)
             const scheduled = slots.map(([slot,label]) => {
-                const plan = data.plans.find(p => p.day === day && p.slot === slot)
+                const plan = planData.plans.find(p => p.day === day && p.slot === slot)
                 const recipe = data.recipes.find(r => r.id === plan?.recipe)
                 return {slot,label,recipe}
             })
             const daily = totals(scheduled.flatMap(({recipe}) => recipe?.lines ?? []),data.ingredients)
             return <article className={`${surface} flex min-w-0 flex-col p-2.5`} key={day}><h3 className={`mb-3 border-b border-line px-1 pb-2 text-sm font-bold capitalize ${day === dateKey(today) ? 'text-leaf' : ''}`}>{dateLabel(date,{weekday:'long',day:'numeric'})}</h3>
               <div className="grid gap-2">{scheduled.map(({slot,label,recipe}) => {
+                if (viewingOther) return <div key={slot} className="flex min-h-[58px] min-w-0 flex-col justify-center rounded-md border border-line bg-ink px-2 py-1.5 text-sm leading-snug"><span className="font-medium text-soft">{label}</span><span className="wrap-anywhere text-paper">{recipe?.title ?? 'Aucun repas'}</span></div>
                 return <button key={slot} onClick={() => open({type:'plan',day,slot})} className="flex min-h-[58px] w-full min-w-0 flex-col justify-center rounded-md border border-[#484c3d] bg-[#282b22] px-2 py-1.5 text-left text-sm leading-snug hover:border-leaf" aria-label={`${label}, ${dateLabel(date)} : ${recipe?.title ?? 'Ajouter une recette'}`}><span className="font-medium text-soft">{label}</span><span className="wrap-anywhere text-leaf">{recipe?.title ?? <span className="flex items-center gap-1"><Icon name="plus" className="size-3.5"/> Ajouter</span>}</span></button>
               })}</div>
               <DailyNutrition daily={daily} goals={goals} dayLabel={dateLabel(date,{weekday:'long',day:'numeric',month:'long'})}/>
@@ -185,19 +209,22 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
           })}</div>
         </>}
         {view === 'shopping' && <div className="grid gap-4 lg:grid-cols-2">
-          <Shopping data={data} plans={weeklyMeals} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · hors petits déjeuners`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle}/>
-          <Shopping data={data} plans={monthlyMeals} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle}/>
+          {profiles.map(([key,label]) => <section key={key} aria-labelledby={`courses-${key}`} className="grid min-w-0 content-start gap-3">
+            <h2 id={`courses-${key}`} className="font-display text-2xl">À acheter par {label}</h2>
+            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · hors petits déjeuners`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
+            <Shopping data={data} checks={data.profiles[key].checks} plans={monthlyMeals(key)} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle(key)}/>
+          </section>)}
         </div>}
-        {view === 'prep' && <Preparation data={data} plans={weeklyMeals} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle}/>}
-        {view === 'myself' && <NutritionGoals savedGoals={data.goals} />}
+        {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile,profile === 'lucia')} withBreakfast={profile === 'lucia'} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
+        {view === 'myself' && <NutritionGoals key={profile} profile={profile} savedGoals={data.profiles[profile].goals} />}
       </>}
       <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-sm text-soft"><span className="flex items-center gap-2"><Icon name="ingredients" className="size-4 text-leaf"/> Mon carnet de repas</span><span className="flex items-center gap-2"><Icon name="lock" className="size-4"/> Carnet associé à ce navigateur</span></footer>
     </main>
-    {editor && <EditorDialog editor={editor} data={data} kind={kind} error={error} pending={pending} close={close} save={save}/>}
+    {editor && <EditorDialog editor={editor} data={data} profile={profile} kind={kind} error={error} pending={pending} close={close} save={save}/>}
   </div>
 }
 
-function NutritionGoals({savedGoals}:{savedGoals:Data['goals']}) {
+function NutritionGoals({savedGoals,profile}:{savedGoals:ProfileData['goals'];profile:Profile}) {
   const router = useRouter()
   const [draft,setDraft] = useState(() => {
     const {kcal,protein,carbs,fat} = savedGoals ?? dailyReferences
@@ -234,6 +261,7 @@ function NutritionGoals({savedGoals}:{savedGoals:Data['goals']}) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     fields.set('op','goals')
+    fields.set('profile',profile)
     setStatus(null)
     start(async () => {
       try {
@@ -292,7 +320,7 @@ function RecipePhoto({recipe}:{recipe:Recipe}) {
 function FieldLabel({label,children}:{label:string;children:ReactNode}) {
   return <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{label}{children}</label>
 }
-function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor;data:Data;kind:Kind;pending:boolean;error:string;close:()=>void;save:(form:FormData)=>void}) {
+function EditorDialog({editor,data,profile,kind,pending,error,close,save}:{editor:Editor;data:Data;profile:Profile;kind:Kind;pending:boolean;error:string;close:()=>void;save:(form:FormData)=>void}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const node = dialog.current
@@ -305,12 +333,13 @@ function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     form.set('op',editor.type)
+    if (editor.type === 'plan') form.set('profile',profile)
     if ('item' in editor && editor.item) form.set('id',String(editor.item.id))
     save(form)
   }
   const item = editor.type === 'ingredient' ? editor.item : undefined
   const slotInfo = editor.type === 'plan' ? slots.find(([key]) => key === editor.slot) : undefined
-  const eligibleRecipes = slotInfo ? data.recipes.filter(recipe => recipe.types.includes(slotInfo[2])) : []
+  const eligibleRecipes = slotInfo ? data.recipes.filter(recipe => recipe.types.includes(slotInfo[2]) && recipeVisible(recipe.audience,profile)) : []
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={event => {event.preventDefault(); if(!pending)close()}} className="fixed inset-0 m-auto max-h-[90dvh] w-[min(94vw,680px)] overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-paper shadow-2xl backdrop:bg-black/65 [color-scheme:dark]">
     <form onSubmit={submit} className="p-4 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-display text-2xl" id="editor-title">{title}</h2><button type="button" aria-label="Fermer" onClick={close} disabled={pending} className={`${secondary} !px-3`}><Icon name="close"/></button></div>
@@ -323,12 +352,12 @@ function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor
           <FieldLabel label="Valeurs pour 100 g de produit"><select className={control} name="basis" defaultValue={item?.basis ?? 'raw'}><option value="raw">Cru</option><option value="cooked">Cuit</option></select></FieldLabel>
           <div className="grid grid-cols-2 gap-3">{nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit}/100 g)`}><input name={key} className={control} defaultValue={item?.[key] ?? 0} type="number" step="any" min="0" max={key === 'kcal' ? 1000 : 100} required/></FieldLabel>)}</div>
         </>}
-        {editor.type === 'recipe' && <RecipeFields recipe={editor.item} kind={kind} ingredients={data.ingredients}/>}
+        {editor.type === 'recipe' && <RecipeFields recipe={editor.item} profile={profile} kind={kind} ingredients={data.ingredients}/>}
         {editor.type === 'plan' && <>
           <input type="hidden" name="day" value={editor.day}/><input type="hidden" name="slot" value={editor.slot}/>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-semibold">Recette</legend>
-            {[{id:'',title:'Aucun repas prévu'}, ...eligibleRecipes].map(option => <label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink px-3 text-sm has-checked:border-leaf"><input type="radio" name="recipe" value={option.id} defaultChecked={(data.plans.find(p => p.slot === editor.slot && p.day === editor.day)?.recipe ?? '') === option.id} className="size-4 accent-leaf"/>{option.title}</label>)}
+            {[{id:'',title:'Aucun repas prévu'}, ...eligibleRecipes].map(option => <label key={option.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink px-3 text-sm has-checked:border-leaf"><input type="radio" name="recipe" value={option.id} defaultChecked={(data.profiles[profile].plans.find(p => p.slot === editor.slot && p.day === editor.day)?.recipe ?? '') === option.id} className="size-4 accent-leaf"/>{option.title}</label>)}
           </fieldset>
           {!eligibleRecipes.length && <p className="text-sm text-soft">Crée une fiche dans le type de recette correspondant pour pouvoir la sélectionner.</p>}
         </>}
@@ -339,7 +368,7 @@ function EditorDialog({editor,data,kind,pending,error,close,save}:{editor:Editor
   </dialog>
 }
 
-function RecipeFields({recipe,kind,ingredients}:{recipe?:Recipe;kind:Kind;ingredients:Ingredient[]}) {
+function RecipeFields({recipe,profile,kind,ingredients}:{recipe?:Recipe;profile:Profile;kind:Kind;ingredients:Ingredient[]}) {
   const row = useRef(1000)
   const [lines,setLines] = useState(() => (recipe?.lines ?? []).map((line,index) => ({...line,key:index})))
   const [steps,setSteps] = useState(() => (recipe?.steps.length ? recipe.steps : ['']).map((value,index) => ({value,key:index})))
@@ -347,6 +376,9 @@ function RecipeFields({recipe,kind,ingredients}:{recipe?:Recipe;kind:Kind;ingred
   const change = (index:number,part:Partial<Line>) => setLines(lines.map((line,i) => i === index ? {...line,...part} : line))
   return <>
     <FieldLabel label="Titre"><input autoFocus name="title" defaultValue={recipe?.title} className={control} maxLength={120} required placeholder="Ex. Pâtes aux légumes"/></FieldLabel>
+    <FieldLabel label="Visible pour"><select name="audience" className={control} defaultValue={recipe?.audience ?? profile} required>
+      {recipeAudiences.map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+    </select></FieldLabel>
     <fieldset aria-describedby="recipe-type-help">
       <legend className="text-sm font-semibold">Types de recette</legend>
       <p id="recipe-type-help" className="mt-1 mb-2 text-sm text-soft">Coche un ou plusieurs types. La fiche apparaîtra dans chaque onglet sélectionné.</p>
@@ -393,8 +425,8 @@ function RecipeFields({recipe,kind,ingredients}:{recipe?:Recipe;kind:Kind;ingred
   </>
 }
 
-type CheckProps = {data:Data;plans:Data['plans']; pending:boolean;toggle:(key:string,checked:boolean)=>void}
-function Shopping({data,plans,title,detail,prefix,pending,toggle}:CheckProps & {title:string;detail:string;prefix:string}) {
+type CheckProps = {data:Data;plans:ProfileData['plans'];checks:string[];pending:boolean;toggle:(key:string,checked:boolean)=>void}
+function Shopping({data,plans,checks,title,detail,prefix,pending,toggle}:CheckProps & {title:string;detail:string;prefix:string}) {
   const quantities = new Map<Ingredient,number>()
   for (const plan of plans) {
     for (const line of data.recipes.find(recipe => recipe.id === plan.recipe)?.lines ?? []) {
@@ -403,37 +435,37 @@ function Shopping({data,plans,title,detail,prefix,pending,toggle}:CheckProps & {
     }
   }
   const categories = [...data.categories,{name:'Sans catégorie',id:null}]
-  const done = [...quantities.keys()].filter(item => data.checks.includes(`${prefix}:${item.id}`)).length
-  return <section className={`${surface} p-4 sm:p-5`}><h2 className="font-display text-xl sm:text-2xl">{title}</h2><p className="mt-1 text-sm text-soft first-letter:uppercase">{detail}</p><p className="mt-2 text-sm font-semibold text-leaf">{done} / {quantities.size} article(s) coché(s)</p>
+  const done = [...quantities.keys()].filter(item => checks.includes(`${prefix}:${item.id}`)).length
+  return <section className={`${surface} p-4 sm:p-5`}><h3 className="font-display text-xl">{title}</h3><p className="mt-1 text-sm text-soft first-letter:uppercase">{detail}</p><p className="mt-2 text-sm font-semibold text-leaf">{done} / {quantities.size} article(s) coché(s)</p>
     <p className="mt-1 text-sm text-soft">Toutes les quantités à acheter sont exprimées en poids cru, même si la recette indique un poids cuit.</p>
     {quantities.size ? <div className="mt-4 grid gap-3">{categories.map(category => {
       const rows = [...quantities.entries()].filter(([item]) => (data.categories.some(c => c.id === item.category) ? item.category : null) === category.id).sort(([a],[b]) => a.name.localeCompare(b.name,'fr'))
       if (!rows.length) return null
-      return <div key={category.id ?? 'none'}><h3 className="rounded-md bg-[#303428] px-3 py-2 text-sm font-bold text-leaf">{category.name}</h3>{rows.map(([item,grams]) => {
-        const key = `${prefix}:${item.id}`, checked = data.checks.includes(key)
+      return <div key={category.id ?? 'none'}><h4 className="rounded-md bg-[#303428] px-3 py-2 text-sm font-bold text-leaf">{category.name}</h4>{rows.map(([item,grams]) => {
+        const key = `${prefix}:${item.id}`, checked = checks.includes(key)
         return <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-line px-2 text-sm"><input type="checkbox" checked={checked} disabled={pending} onChange={e => toggle(key,e.target.checked)} className="size-4 shrink-0 accent-leaf"/><span className={`min-w-0 grow wrap-anywhere ${checked ? 'text-soft line-through' : ''}`}>{item.name}</span><span className="shrink-0 text-soft tabular-nums">{fmtGrams(grams)} cru</span></label>
       })}</div>
     })}</div> : <p className="mt-4 border-t border-line pt-4 text-sm text-soft">Aucun ingrédient à acheter pour cette période. Ajoute au planning des recettes contenant des ingrédients.</p>}
   </section>
 }
 
-function Preparation({data,plans,sunday,next,end,pending,toggle}:CheckProps & {sunday:Date;next:Date;end:Date}) {
+function Preparation({data,plans,checks,withBreakfast,sunday,next,end,pending,toggle}:CheckProps & {withBreakfast:boolean;sunday:Date;next:Date;end:Date}) {
   const batches = data.recipes.flatMap(recipe => {
     const uses = plans.filter(plan => plan.recipe === recipe.id)
     return uses.length ? [{recipe,uses}] : []
   }).sort((a,b) => a.uses[0].day.localeCompare(b.uses[0].day))
   return <section className={`${surface} p-4 sm:p-5`}>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-2xl">Dimanche {dateLabel(sunday)}, après-midi</h2><p className="mt-1 text-sm text-soft">Pour les repas du {range(next,end)}, hors petits déjeuners.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{batches.length} recette(s) · {plans.length} repas</span></div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-2xl">Dimanche {dateLabel(sunday)}, après-midi</h2><p className="mt-1 text-sm text-soft">Pour les repas du {range(next,end)}, {withBreakfast ? 'petits déjeuners inclus' : 'hors petits déjeuners'}.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{batches.length} recette(s) · {plans.length} repas</span></div>
     {batches.length ? <><p className="mb-3 text-sm text-soft">Les recettes identiques sont regroupées. Chaque repas prévu compte une recette entière.</p><div className="overflow-x-auto rounded-lg border border-line"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-[#303428] text-leaf"><tr>{['Fait','Recette','Étape','Repas prévus / conservation'].map(label => <th scope="col" key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody>
     {batches.flatMap(({recipe,uses}) => {
       const steps = recipe.steps.length ? recipe.steps : ['Aucune étape renseignée dans la fiche.']
       return steps.map((step,index) => {
         const key = `prep:${dateKey(next)}:${recipe.id}:${index}`
-        return <tr key={key} className="border-t border-line align-top"><td className="px-2"><label className="flex min-h-11 items-center justify-center"><input aria-label={`${recipe.title}, étape ${index+1}`} type="checkbox" checked={data.checks.includes(key)} disabled={pending || !recipe.steps.length} onChange={e => toggle(key,e.target.checked)} className="size-4 accent-leaf"/></label></td><th scope="row" className="px-3 py-3 font-semibold">{recipe.title} <span className="block text-soft">× {uses.length}</span>{index === 0 && recipe.lines.map((line,i) => {
+        return <tr key={key} className="border-t border-line align-top"><td className="px-2"><label className="flex min-h-11 items-center justify-center"><input aria-label={`${recipe.title}, étape ${index+1}`} type="checkbox" checked={checks.includes(key)} disabled={pending || !recipe.steps.length} onChange={e => toggle(key,e.target.checked)} className="size-4 accent-leaf"/></label></td><th scope="row" className="px-3 py-3 font-semibold">{recipe.title} <span className="block text-soft">× {uses.length}</span>{index === 0 && recipe.lines.map((line,i) => {
           const item = data.ingredients.find(ingredient => ingredient.id === line.ingredient)
           return item && <span key={i} className="block font-normal text-soft">{fmt(line.grams * uses.length)} g {line.state === 'raw' ? 'cru' : 'cuit'} · {item.name}</span>
         })}</th><td className="max-w-[440px] px-3 py-3">{index+1}. {step}</td><td className="px-3 py-3 text-soft">{index === 0 && <>{uses.map(use => dateLabel(fromKey(use.day),{weekday:'short',day:'numeric'})).join(' · ')}<span className="mt-1 block">Frigo : {recipe.fridge || '—'}<br/>Congélateur : {recipe.freezer || '—'}</span></>}</td></tr>
       })
-    })}</tbody></table></div></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucun repas à préparer pour le moment. Planifie tes déjeuners, dîners et collations de la semaine prochaine.</p>}
+    })}</tbody></table></div></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucun repas à préparer pour le moment. {withBreakfast ? 'Ajoute tes repas et petits déjeuners au planning de la semaine prochaine.' : 'Planifie tes déjeuners, dîners et collations de la semaine prochaine.'}</p>}
   </section>
 }

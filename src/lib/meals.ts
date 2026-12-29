@@ -12,10 +12,18 @@ export const nutrients = [
 ] as const
 export type Kind = typeof kinds[number][0]
 export type Slot = typeof slots[number][0]
+export const profiles = [['louis','Louis'],['lucia','Lucia']] as const
+export type Profile = typeof profiles[number][0]
+export const profileNames = {louis:'Louis',lucia:'Lucia'} as const
+export const isProfile = (value:unknown):value is Profile => value === 'louis' || value === 'lucia'
+export const recipeAudiences = [...profiles,['both','Les deux']] as const
+export type RecipeAudience = typeof recipeAudiences[number][0]
+export const recipeVisible = (audience:RecipeAudience | null | undefined,profile:Profile) =>
+  audience === 'both' || (audience ?? 'louis') === profile
 export type ID = string | number
 export type Ingredient = { id: ID; name: string; category?: ID | null; raw: number; cooked: number; basis: 'raw' | 'cooked'; kcal: number; protein: number; carbs: number; fat: number }
 export type Line = { ingredient: ID; grams: number; state: 'raw' | 'cooked' }
-export type Recipe = { id: ID; title: string; types: Kind[]; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
+export type Recipe = { id: ID; title: string; types: Kind[]; audience: RecipeAudience; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
 export type Nutrition = Record<typeof nutrients[number][0], number>
 export const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:242.5, fat:70}
 export const goalLimits = {min:1, max:20000}
@@ -42,12 +50,15 @@ export const carbsFromCalories = (kcal:number, protein:number, fat:number) =>
 export const fmtGoal = (value:number) => value.toLocaleString('fr-FR',{maximumFractionDigits:2})
 export const weightLimits = {min:1, max:700}
 export const firstWeighInDay = '1900-01-01'
-export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[]; goals: Nutrition | null }
-export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [], goals: null }
+export type ProfileData = {plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks:string[]; goals:Nutrition | null}
+const emptyProfile: ProfileData = {plans:[],checks:[],goals:null}
+export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; profiles:Record<Profile,ProfileData> }
+export const empty: Data = { categories: [], ingredients: [], recipes: [], profiles:{louis:emptyProfile,lucia:emptyProfile} }
 export const recipeTypes = (recipe: {kind: Kind; extraKinds?: Kind[] | null}): Kind[] => [...new Set([recipe.kind, ...(recipe.extraKinds ?? [])])]
 export const removedRecipeSlots = (previous: Kind[], next: Kind[]): Slot[] =>
   slots.filter(([, , type]) => previous.includes(type) && !next.includes(type)).map(([slot]) => slot)
 export const plannedTypeError = 'Ce type est utilisé dans le planning. Retire ou remplace les repas concernés avant de le décocher.'
+export const plannedProfileError = 'Cette recette est déjà utilisée dans le planning de ce profil. Retire ou remplace les repas concernés avant de modifier sa visibilité.'
 export const plusDays = (date: Date, amount: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount, 12)
 export const monday = (date: Date) => plusDays(date, -((date.getDay() + 6) % 7))
 export const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
