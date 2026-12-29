@@ -1,5 +1,5 @@
 import type { Access, CollectionConfig, Field, PayloadRequest } from 'payload'
-import { kinds, slots, nutrients, recipeTypes, removedRecipeSlots, plannedTypeError, goalLimits, weightLimits, weekKey, parisDay } from '../lib/meals'
+import { kinds, slots, nutrients, recipeTypes, removedRecipeSlots, plannedTypeError, goalInput, validGoal, goalValueError, weightLimits, weekKey, parisDay } from '../lib/meals'
 
 const owner = (req: PayloadRequest) => typeof req.context?.mealOwner === 'string' ? req.context.mealOwner : ''
 const read: Access = ({ req }) => owner(req) ? { owner: { equals: owner(req) } } : req.user?.collection === 'admins'
@@ -95,9 +95,8 @@ function personalRecords(slug: string, title: string, fields: Field[]): Collecti
 }
 
 export const MealGoals = personalRecords('meal-goals', 'kcal', nutrients.map(([name,label,unit]): Field => ({
-  name, label:`${label} (${unit})`, type:'number', required:true, ...goalLimits,
-  validate: (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= goalLimits.min && value <= goalLimits.max
-    ? true : 'Saisis un objectif entier compris entre 1 et 20 000.',
+  name, label:`${label} (${unit})`, type:'number', required:true, min:goalInput(name).min, max:goalInput(name).max,
+  validate: (value: unknown) => validGoal(name,value) ? true : goalValueError(name),
 })))
 MealGoals.indexes = [{fields:['owner'], unique:true}]
 

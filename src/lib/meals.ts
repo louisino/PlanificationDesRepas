@@ -17,8 +17,29 @@ export type Ingredient = { id: ID; name: string; category?: ID | null; raw: numb
 export type Line = { ingredient: ID; grams: number; state: 'raw' | 'cooked' }
 export type Recipe = { id: ID; title: string; types: Kind[]; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
 export type Nutrition = Record<typeof nutrients[number][0], number>
-export const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:250, fat:70}
+export const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:242.5, fat:70}
 export const goalLimits = {min:1, max:20000}
+export const goalInput = (key: keyof Nutrition) => key === 'carbs'
+  ? {min:0, max:goalLimits.max, step:.25}
+  : {...goalLimits, step:1}
+export function validGoal(key: keyof Nutrition, value: unknown): value is number {
+  const {min,max,step} = goalInput(key)
+  return typeof value === 'number' && value >= min && value <= max && Number.isInteger(value / step)
+}
+export const goalValueError = (key: keyof Nutrition) => key === 'carbs'
+  ? 'Saisis les glucides entre 0 et 20 000 g, par pas de 0,25 g.'
+  : 'Saisis un objectif entier compris entre 1 et 20 000.'
+export const parseGoal = (key: keyof Nutrition, raw: unknown) => {
+  if (typeof raw !== 'string' || !/^(?:\d{1,5}(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw)) return null
+  const value = Number(raw)
+  return validGoal(key,value) ? value : null
+}
+export const macroEnergy = {protein:4, carbs:4, fat:9} as const
+export const kcalFromMacros = ({protein,carbs,fat}:Omit<Nutrition,'kcal'>) =>
+  protein * macroEnergy.protein + carbs * macroEnergy.carbs + fat * macroEnergy.fat
+export const carbsFromCalories = (kcal:number, protein:number, fat:number) =>
+  (kcal - kcalFromMacros({protein,carbs:0,fat})) / macroEnergy.carbs
+export const fmtGoal = (value:number) => value.toLocaleString('fr-FR',{maximumFractionDigits:2})
 export const weightLimits = {min:1, max:700}
 export const firstWeighInDay = '1900-01-01'
 export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[]; goals: Nutrition | null }

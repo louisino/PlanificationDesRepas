@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import { CardArt, HeroArt, Icon, sections, type Section } from './meal-art'
 import { saveMeal } from './meal-actions'
-import { dailyReferences, dateKey, dateLabel, fmt, fmtGrams, goalLimits, kinds, monday, nutrients, parisDay, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Nutrition, type Recipe, type Slot } from '@/lib/meals'
+import { carbsFromCalories, dailyReferences, dateKey, dateLabel, fmt, fmtGoal, fmtGrams, goalInput, kcalFromMacros, kinds, macroEnergy, monday, nutrients, parisDay, parseGoal, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Nutrition, type Recipe, type Slot } from '@/lib/meals'
 
 type View = 'home' | Section
 type Editor = {type:'category'} | {type:'ingredient'; item?:Ingredient} | {type:'recipe'; item?:Recipe} | {type:'plan'; day:string; slot:Slot}
@@ -165,7 +165,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
             <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setWeek(monday(today))}>Cette semaine</button><input className={`${control} !w-auto`} aria-label="Aller à la semaine d’une date" type="date" value={dateKey(week)} onChange={e => {if(e.target.value) setWeek(monday(fromKey(e.target.value)))}}/></div>
           </div>
           <div className={`${surface} mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3`}>
-            <div><h3 className="font-semibold text-leaf">Objectifs journaliers</h3><p className="mt-1 text-sm text-soft">{nutrients.map(([key,label,unit]) => `${label} : ${fmt(goals[key])} ${unit}`).join(' · ')}</p></div>
+            <div><h3 className="font-semibold text-leaf">Objectifs journaliers</h3><p className="mt-1 text-sm text-soft">{nutrients.map(([key,label,unit]) => `${label} : ${fmtGoal(goals[key])} ${unit}`).join(' · ')}</p></div>
             <button type="button" className={secondary} onClick={() => go('myself')}>Modifier dans Myself <Icon name="arrow" className="size-4"/></button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">{Array.from({length:7},(_, index) => {
@@ -199,9 +199,37 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
 
 function NutritionGoals({savedGoals}:{savedGoals:Data['goals']}) {
   const router = useRouter()
-  const goals = savedGoals ?? dailyReferences
+  const [draft,setDraft] = useState(() => {
+    const {kcal,protein,carbs,fat} = savedGoals ?? dailyReferences
+    return {kcal:String(kcal),protein:String(protein),carbs:String(carbs),fat:String(fat)}
+  })
   const [pending,start] = useTransition()
   const [status,setStatus] = useState<{error:boolean; text:string} | null>(null)
+  const kcal = parseGoal('kcal',draft.kcal), protein = parseGoal('protein',draft.protein)
+  const carbs = parseGoal('carbs',draft.carbs), fat = parseGoal('fat',draft.fat)
+  const macroKcal = protein !== null && carbs !== null && fat !== null ? kcalFromMacros({protein,carbs,fat}) : null
+  const minimumKcal = protein !== null && fat !== null ? kcalFromMacros({protein,carbs:0,fat}) : null
+  const note = kcal !== null && minimumKcal !== null && kcal < minimumKcal
+    ? `Tes protéines et lipides représentent déjà ${fmtGoal(minimumKcal)} kcal. Augmente les calories ou réduis ces quantités.`
+    : macroKcal !== null && macroKcal !== kcal && kcal !== null
+      ? 'Ces valeurs ne correspondent pas encore. Modifie les calories ou un des macros pour les recalculer.'
+      : null
+  function changeGoal(key:keyof Nutrition, value:string) {
+    setStatus(null)
+    setDraft(previous => {
+      const next = {...previous,[key]:value}
+      const protein = parseGoal('protein',next.protein), fat = parseGoal('fat',next.fat)
+      if (key === 'kcal') {
+        const kcal = parseGoal('kcal',value)
+        const carbs = kcal !== null && protein !== null && fat !== null ? carbsFromCalories(kcal,protein,fat) : null
+        next.carbs = carbs !== null && carbs >= 0 ? String(carbs) : ''
+      } else {
+        const carbs = parseGoal('carbs',next.carbs)
+        next.kcal = protein !== null && carbs !== null && fat !== null ? String(kcalFromMacros({protein,carbs,fat})) : ''
+      }
+      return next
+    })
+  }
   const submit = (event:FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
@@ -220,12 +248,13 @@ function NutritionGoals({savedGoals}:{savedGoals:Data['goals']}) {
   }
   return <section className={`${surface} max-w-3xl p-4 sm:p-5`} aria-labelledby="my-goals">
     <h2 id="my-goals" className="font-display text-2xl">Objectifs journaliers</h2>
-    <p className="mt-2 text-sm text-soft">{savedGoals ? 'Tes objectifs s’appliquent à chaque jour du planning.' : 'Ces valeurs par défaut sont indicatives. Personnalise-les pour ton planning.'}</p>
+    <p id="goal-calculation" className="mt-2 text-sm text-soft">Modifier un macro recalcule les calories. Modifier les calories ajuste seulement les glucides.</p>
     <form className="mt-4" onSubmit={submit}>
-      <fieldset disabled={pending} aria-label="Valeurs des objectifs" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit})`}><input className={control} name={key} type="number" {...goalLimits} step="1" defaultValue={goals[key]} required/></FieldLabel>)}
+      <fieldset disabled={pending} aria-label="Valeurs des objectifs" aria-describedby="goal-calculation" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit})`}><input className={control} name={key} type="number" inputMode={key === 'carbs' ? 'decimal' : 'numeric'} {...goalInput(key)} value={draft[key]} onChange={e => changeGoal(key,e.target.value)} required/>{key !== 'kcal' && <span className="font-normal text-soft">{macroEnergy[key]} kcal/g</span>}</FieldLabel>)}
       </fieldset>
-      <button className={`${primary} mt-4`} type="submit" disabled={pending}>{pending ? 'Enregistrement…' : 'Enregistrer les objectifs'}</button>
+      <div aria-live="polite">{note && <p className="mt-3 text-sm text-soft">{note}</p>}</div>
+      <button className={`${primary} mt-4`} type="submit" disabled={pending || Boolean(note)}>{pending ? 'Enregistrement…' : 'Enregistrer les objectifs'}</button>
       {status && <p role={status.error ? 'alert' : 'status'} className={`mt-3 rounded-lg px-3 py-2 text-sm ${status.error ? 'bg-[#49312b] text-paper' : 'bg-[#323a2b] text-leaf'}`}>{status.text}</p>}
     </form>
   </section>
@@ -237,14 +266,14 @@ function DailyNutrition({daily,goals,dayLabel}:{daily:Nutrition;goals:Nutrition;
     <div className="grid gap-2.5">
       {nutrients.map(([key,label,unit]) => {
         const amount = daily[key], goal = goals[key]
-        const percent = Math.round(amount / goal * 100)
+        const percent = goal > 0 ? Math.round(amount / goal * 100) : null
         return <div key={key} className="grid gap-1 text-sm leading-snug">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2">
             <span className="font-semibold">{label}</span>
-            <span className="text-soft tabular-nums">{fmt(percent)} %</span>
+            {percent !== null && <span className="text-soft tabular-nums">{fmt(percent)} %</span>}
           </div>
-          <progress aria-label={`${label}, ${dayLabel}`} aria-valuetext={`${fmt(amount)} ${unit} prévus sur ${fmt(goal)} ${unit}, ${fmt(percent)} %`} value={Math.min(amount,goal)} max={goal} className={`block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-[#424637] [&::-webkit-progress-bar]:bg-[#424637] [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:rounded-full ${barColors[key]}`}/>
-          <p className="text-soft tabular-nums">{fmt(amount)} / {fmt(goal)} {unit}</p>
+          {percent !== null && <progress aria-label={`${label}, ${dayLabel}`} aria-valuetext={`${fmt(amount)} ${unit} prévus sur ${fmtGoal(goal)} ${unit}, ${fmt(percent)} %`} value={Math.min(amount,goal)} max={goal} className={`block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-[#424637] [&::-webkit-progress-bar]:bg-[#424637] [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:rounded-full ${barColors[key]}`}/>}
+          <p className="text-soft tabular-nums">{fmt(amount)} / {fmtGoal(goal)} {unit}</p>
         </div>
       })}
     </div>

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@/payload.config'
-import { empty, kinds, slots, dateKey, recipeTypes, removedRecipeSlots, plannedTypeError, goalLimits, type Data } from '@/lib/meals'
+import { empty, kinds, slots, dateKey, recipeTypes, removedRecipeSlots, plannedTypeError, goalValueError, kcalFromMacros, parseGoal, type Data } from '@/lib/meals'
 import type { MealIngredient, MealRecipe } from '@/payload-types'
 
 const cookieName = 'carnet-repas'
@@ -62,13 +62,6 @@ function validDay(day: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
   const date = new Date(`${day}T12:00`)
   return !Number.isNaN(date.valueOf()) && dateKey(date) === day
-}
-const goalError = 'Saisis des objectifs entiers compris entre 1 et 20 000.'
-function goalAmount(value: FormDataEntryValue | null) {
-  if (typeof value !== 'string' || !/^\d{1,5}$/.test(value)) throw new Error(goalError)
-  const amount = Number(value)
-  if (amount < goalLimits.min || amount > goalLimits.max) throw new Error(goalError)
-  return amount
 }
 export async function saveMeal(form: FormData): Promise<{error?: string}> {
   const jar = await cookies()
@@ -147,10 +140,12 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
         else await payload.create({...opts, collection:'meal-plans', data:{day,slot:slot[0],recipe,owner:token}})
       }
     } else if (op === 'goals') {
-      const data = {
-        kcal:goalAmount(form.get('kcal')), protein:goalAmount(form.get('protein')),
-        carbs:goalAmount(form.get('carbs')), fat:goalAmount(form.get('fat')),
-      }
+      const kcal = parseGoal('kcal',form.get('kcal')), protein = parseGoal('protein',form.get('protein'))
+      const carbs = parseGoal('carbs',form.get('carbs')), fat = parseGoal('fat',form.get('fat'))
+      if (carbs === null) return {error:goalValueError('carbs')}
+      if (kcal === null || protein === null || fat === null) return {error:goalValueError('kcal')}
+      const data = {kcal,protein,carbs,fat}
+      if (kcalFromMacros(data) !== kcal) return {error:'Le total des macros ne correspond pas aux calories. Modifie un champ pour le recalculer.'}
       const [previous] = (await payload.find({...opts, collection:'meal-goals', depth:0, limit:1})).docs
       if (previous) await payload.update({...opts, collection:'meal-goals', id:previous.id, data})
       else await payload.create({...opts, collection:'meal-goals', data:{...data,owner:token}})
@@ -164,7 +159,7 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
     } else return {error:'Action inconnue.'}
     return {}
   } catch (error) {
-    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.', plannedTypeError, goalError].includes(error.message)) return {error:error.message}
+    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.', plannedTypeError].includes(error.message)) return {error:error.message}
     return {error:"Impossible d’enregistrer pour le moment. Vérifie tes données et réessaie."}
   }
 }
