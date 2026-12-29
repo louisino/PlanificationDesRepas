@@ -51,6 +51,7 @@ export const MealRecipes = base('meal-recipes', 'title', [
   { name: 'kind', type: 'select', required: true, options: kinds.map(([value, label]) => ({value, label})) },
   { name: 'extraKinds', label: 'Types supplémentaires', type: 'select', hasMany: true, options: kinds.map(([value, label]) => ({value, label})) },
   { name: 'audience', label: 'Visible pour', type: 'select', options: recipeAudiences.map(([value,label]) => ({value,label})) },
+  { name: 'batchCooking', label: 'Batch cooking', type: 'checkbox', defaultValue: false },
   { name: 'photo', type: 'upload', relationTo: 'media' },
   { name: 'lines', type: 'array', maxRows: 60, fields: [
     { name: 'ingredient', type: 'relationship', relationTo: 'meal-ingredients', required: true },

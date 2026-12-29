@@ -41,8 +41,8 @@ export async function loadMeals(): Promise<{data: Data; error?: string}> {
     return {data: {
       categories: categories.docs.map(({id,name}) => ({id,name})),
       ingredients: ingredients.docs.map(({id,name,category,raw,cooked,basis,kcal,protein,carbs,fat}) => ({id,name,category: category ? rel(category) : null,raw,cooked,basis,kcal,protein,carbs,fat})),
-      recipes: recipes.docs.map(({id,title,kind,extraKinds,audience,photo,lines,steps,fridge,freezer}) => ({
-        id,title,types:recipeTypes({kind,extraKinds}),audience:audience ?? 'louis',photo: typeof photo === 'object' ? photo?.url : null,fridge,freezer,
+      recipes: recipes.docs.map(({id,title,kind,extraKinds,audience,batchCooking,photo,lines,steps,fridge,freezer}) => ({
+        id,title,types:recipeTypes({kind,extraKinds}),audience:audience ?? 'louis',batchCooking:batchCooking === true,photo: typeof photo === 'object' ? photo?.url : null,fridge,freezer,
         lines: (lines ?? []).flatMap(line => line.ingredient ? [{ingredient:rel(line.ingredient), grams:line.grams, state:line.state}] : []),
         steps: (steps ?? []).map(step => step.instruction),
       })),
@@ -107,6 +107,8 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
     } else if (op === 'recipe') {
       const audience = recipeAudiences.find(([key]) => key === form.get('audience'))?.[0]
       if (!audience) return {error:'Choisis qui peut voir cette recette.'}
+      const batchCooking = form.getAll('batchCooking')
+      if (batchCooking.length > 1 || (batchCooking.length && batchCooking[0] !== 'on')) return {error:'La case Batch cooking est invalide.'}
       const submitted = form.getAll('recipeType')
       const selected = kinds.map(([key]) => key).filter(key => submitted.includes(key))
       if (!selected.length || selected.length !== submitted.length) return {error:'Choisis au moins un type de recette valide.'}
@@ -128,7 +130,7 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
           if (recipeVisible(previous.audience,excluded) && (await payload.find({...access(token,excluded), collection:'meal-plans', where:{recipe:{equals:id}}, limit:1})).docs.length) return {error:plannedProfileError}
         }
       }
-      const data = { title:text(form.get('title'),120), kind, extraKinds:selected.filter(key => key !== kind), audience, lines, steps, fridge:get('fridge'), freezer:get('freezer') } satisfies Partial<MealRecipe>
+      const data = { title:text(form.get('title'),120), kind, extraKinds:selected.filter(key => key !== kind), audience, batchCooking:batchCooking.length === 1, lines, steps, fridge:get('fridge'), freezer:get('freezer') } satisfies Partial<MealRecipe>
       const image = form.get('photo')
       let photo: string | null | undefined = form.get('removePhoto') === 'on' ? null : undefined
       if (image instanceof File && image.size) {

@@ -384,6 +384,10 @@ function RecipeFields({recipe,profile,kind,ingredients}:{recipe?:Recipe;profile:
         </label>)}
       </div>
     </fieldset>
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink px-3 py-2 text-sm has-checked:border-leaf has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-leaf">
+      <input type="checkbox" name="batchCooking" defaultChecked={recipe?.batchCooking ?? false} aria-labelledby="batch-cooking-label" aria-describedby="batch-cooking-help" className="size-4 shrink-0 accent-leaf"/>
+      <span><span id="batch-cooking-label" className="block font-semibold">Batch cooking</span><span id="batch-cooking-help" className="text-soft">Coche pour préparer cette recette le dimanche. Sinon, elle est à préparer le jour prévu.</span></span>
+    </label>
     {recipe?.photo && <RecipePhoto recipe={recipe}/>}
     <FieldLabel label="Photo (facultative, 5 Mo maximum)"><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" className={control}/></FieldLabel>
     <p className="-mt-2 text-sm text-soft">Ajoute une photo de ton plat : le lien du fichier est public.</p>
@@ -445,23 +449,52 @@ function Shopping({data,plans,checks,title,detail,prefix,pending,toggle}:CheckPr
   </section>
 }
 
-function Preparation({data,plans,checks,sunday,next,end,pending,toggle}:CheckProps & {sunday:Date;next:Date;end:Date}) {
-  const batches = data.recipes.flatMap(recipe => {
-    const uses = plans.filter(plan => plan.recipe === recipe.id)
-    return uses.length ? [{recipe,uses}] : []
-  }).sort((a,b) => a.uses[0].day.localeCompare(b.uses[0].day))
-  return <section className={`${surface} p-4 sm:p-5`}>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-display text-2xl">Dimanche {dateLabel(sunday)}, après-midi</h2><p className="mt-1 text-sm text-soft">Pour les repas du {range(next,end)}, petits déjeuners inclus.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{batches.length} recette(s) · {plans.length} repas</span></div>
-    {batches.length ? <><p className="mb-3 text-sm text-soft">Les recettes identiques sont regroupées. Chaque repas prévu compte une recette entière.</p><div className="overflow-x-auto rounded-lg border border-line"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-[#303428] text-leaf"><tr>{['Fait','Recette','Étape','Repas prévus / conservation'].map(label => <th scope="col" key={label} className="px-3 py-3">{label}</th>)}</tr></thead><tbody>
-    {batches.flatMap(({recipe,uses}) => {
+type PrepGroup = {day:string; title?:string; entries:{recipe:Recipe; uses:CheckProps['plans']}[]}
+const slotOrder = (slot:Slot) => slots.findIndex(([key]) => key === slot)
+
+function Preparation({data,plans,sunday,next,end,...tracking}:CheckProps & {sunday:Date;next:Date;end:Date}) {
+  const sundayGroup:PrepGroup = {day:dateKey(next),entries:[]}
+  const dailyGroups = new Map<string,PrepGroup>()
+  const recipes = new Map(data.recipes.map(recipe => [recipe.id,recipe]))
+  for (const plan of [...plans].sort((a,b) => a.day.localeCompare(b.day) || slotOrder(a.slot) - slotOrder(b.slot))) {
+    const recipe = recipes.get(plan.recipe)
+    if (!recipe) continue
+    const group = recipe.batchCooking ? sundayGroup : dailyGroups.get(plan.day) ?? {day:plan.day,title:dateLabel(fromKey(plan.day),{weekday:'long',day:'numeric',month:'long'}),entries:[]}
+    if (!recipe.batchCooking) dailyGroups.set(plan.day,group)
+    const entry = group.entries.find(entry => entry.recipe.id === recipe.id)
+    if (entry) entry.uses.push(plan)
+    else group.entries.push({recipe,uses:[plan]})
+  }
+  const daily = [...dailyGroups.values()]
+  return <div className="grid min-w-0 gap-4">
+    <section aria-labelledby="batch-prep-title" className={`${surface} min-w-0 p-4 sm:p-5`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 id="batch-prep-title" className="font-display text-2xl">Batch cooking du dimanche</h2><p className="mt-1 text-sm text-soft">Dimanche {dateLabel(sunday)}, après-midi · Pour les repas du {range(next,end)}.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{sundayGroup.entries.length} recette(s) · {sundayGroup.entries.reduce((count,entry) => count + entry.uses.length,0)} repas</span></div>
+      {sundayGroup.entries.length ? <><p className="mb-3 text-sm text-soft">Les recettes identiques sont regroupées pour toute la semaine. Chaque repas prévu compte une recette entière.</p><PreparationTable groups={[sundayGroup]} ingredients={data.ingredients} labelId="batch-prep-title" {...tracking}/></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucune recette du planning n’est marquée « Batch cooking ».</p>}
+    </section>
+    <section aria-labelledby="daily-prep-title" className={`${surface} min-w-0 p-4 sm:p-5`}>
+      <h2 id="daily-prep-title" className="font-display text-2xl">Préparation journalière</h2>
+      <p className="mt-1 mb-4 text-sm text-soft">Les recettes sans batch cooking, à préparer le jour prévu · {range(next,end)}.</p>
+      {daily.length ? <PreparationTable groups={daily} ingredients={data.ingredients} labelId="daily-prep-title" {...tracking}/> : <p className="border-t border-line pt-4 text-sm text-soft">Aucune recette à préparer au jour le jour la semaine prochaine.</p>}
+    </section>
+  </div>
+}
+
+function PreparationTable({groups,ingredients,labelId,checks,pending,toggle}:Pick<CheckProps,'checks'|'pending'|'toggle'> & {groups:PrepGroup[];ingredients:Ingredient[];labelId:string}) {
+  return <div className="overflow-x-auto rounded-lg border border-line focus-visible:outline-2 focus-visible:outline-leaf" role="region" aria-labelledby={labelId} tabIndex={0}><table aria-labelledby={labelId} className="w-full min-w-[620px] text-left text-sm"><thead className="bg-[#303428] text-leaf"><tr>{['Fait','Recette','Étape','Repas prévus / conservation'].map(label => <th scope="col" key={label} className="px-3 py-3">{label}</th>)}</tr></thead>
+    {groups.map(({day,title,entries}) => <tbody key={day}>
+    {title && <tr className="border-t border-line bg-[#282b22]"><th scope="rowgroup" colSpan={4} className="px-3 py-2 capitalize text-leaf">{title}</th></tr>}
+    {entries.flatMap(({recipe,uses}) => {
       const steps = recipe.steps.length ? recipe.steps : ['Aucune étape renseignée dans la fiche.']
       return steps.map((step,index) => {
-        const key = `prep:${dateKey(next)}:${recipe.id}:${index}`
-        return <tr key={key} className="border-t border-line align-top"><td className="px-2"><label className="flex min-h-11 items-center justify-center"><input aria-label={`${recipe.title}, étape ${index+1}`} type="checkbox" checked={checks.includes(key)} disabled={pending || !recipe.steps.length} onChange={e => toggle(key,e.target.checked)} className="size-4 accent-leaf"/></label></td><th scope="row" className="px-3 py-3 font-semibold">{recipe.title} <span className="block text-soft">× {uses.length}</span>{index === 0 && recipe.lines.map((line,i) => {
-          const item = data.ingredients.find(ingredient => ingredient.id === line.ingredient)
+        const key = `prep:${day}:${title ? 'daily:' : ''}${recipe.id}:${index}`
+        return <tr key={key} className="border-t border-line align-top"><td className="px-2"><label className="flex min-h-11 min-w-11 items-center justify-center"><input aria-label={`${recipe.title}, étape ${index+1}${title ? `, ${title}` : ''}`} type="checkbox" checked={checks.includes(key)} disabled={pending || !recipe.steps.length} onChange={e => toggle(key,e.target.checked)} className="size-4 accent-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf"/></label></td><th scope="row" className="px-3 py-3 font-semibold">{recipe.title} <span className="block text-soft">× {uses.length}</span>{index === 0 && recipe.lines.map((line,i) => {
+          const item = ingredients.find(ingredient => ingredient.id === line.ingredient)
           return item && <span key={i} className="block font-normal text-soft">{fmt(line.grams * uses.length)} g {line.state === 'raw' ? 'cru' : 'cuit'} · {item.name}</span>
-        })}</th><td className="max-w-[440px] px-3 py-3">{index+1}. {step}</td><td className="px-3 py-3 text-soft">{index === 0 && <>{uses.map(use => `${dateLabel(fromKey(use.day),{weekday:'short',day:'numeric'})}${use.slot === 'breakfast' ? ' (petit déjeuner)' : ''}`).join(' · ')}<span className="mt-1 block">Frigo : {recipe.fridge || '—'}<br/>Congélateur : {recipe.freezer || '—'}</span></>}</td></tr>
+        })}</th><td className="max-w-[440px] px-3 py-3">{index+1}. {step}</td><td className="px-3 py-3 text-soft">{index === 0 && <>{uses.map(use => {
+          const meal = slots.find(([slot]) => slot === use.slot)?.[1]
+          return title ? meal : `${dateLabel(fromKey(use.day),{weekday:'short',day:'numeric'})} (${meal?.toLocaleLowerCase('fr')})`
+        }).join(' · ')}<span className="mt-1 block">Frigo : {recipe.fridge || '—'}<br/>Congélateur : {recipe.freezer || '—'}</span></>}</td></tr>
       })
-    })}</tbody></table></div></> : <p className="border-t border-line pt-4 text-sm text-soft">Aucun repas à préparer pour le moment. Ajoute tes repas et petits déjeuners au planning de la semaine prochaine.</p>}
-  </section>
+    })}</tbody>)}
+  </table></div>
 }
