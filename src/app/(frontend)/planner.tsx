@@ -211,8 +211,8 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         {view === 'shopping' && <div className="grid gap-4 lg:grid-cols-2">
           {profiles.map(([key,label]) => <section key={key} aria-labelledby={`courses-${key}`} className="grid min-w-0 content-start gap-3">
             <h2 id={`courses-${key}`} className="font-display text-2xl">À acheter par {label}</h2>
-            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · hors petits déjeuners`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
-            <Shopping data={data} checks={data.profiles[key].checks} plans={monthlyMeals(key)} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle(key)}/>
+            <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key,key === 'lucia')} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · ${key === 'lucia' ? 'petits déjeuners inclus' : 'hors petits déjeuners'}`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
+            {key === 'louis' && <Shopping data={data} checks={data.profiles[key].checks} plans={monthlyMeals(key)} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle(key)}/>}
           </section>)}
         </div>}
         {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile,profile === 'lucia')} withBreakfast={profile === 'lucia'} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
