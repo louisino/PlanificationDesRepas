@@ -219,7 +219,7 @@ function NutritionGoals({savedGoals}:{savedGoals:Data['goals']}) {
     })
   }
   return <section className={`${surface} max-w-3xl p-4 sm:p-5`} aria-labelledby="my-goals">
-    <h2 id="my-goals" className="flex items-center gap-2 font-display text-2xl"><Icon name="spark" className="text-leaf"/> Objectifs journaliers</h2>
+    <h2 id="my-goals" className="font-display text-2xl">Objectifs journaliers</h2>
     <p className="mt-2 text-sm text-soft">{savedGoals ? 'Tes objectifs s’appliquent à chaque jour du planning.' : 'Ces valeurs par défaut sont indicatives. Personnalise-les pour ton planning.'}</p>
     <form className="mt-4" onSubmit={submit}>
       <fieldset disabled={pending} aria-label="Valeurs des objectifs" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
