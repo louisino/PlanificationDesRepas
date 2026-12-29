@@ -54,6 +54,16 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
       const saved = sessionStorage.getItem('carnet-profil')
       if (isProfile(saved)) setProfile(saved)
     } catch { /* The profile selector still works in this tab without storage. */ }
+    const updateToday = () => {
+      const currentDay = new Date()
+      setToday(previous => dateKey(previous) === dateKey(currentDay) ? previous : currentDay)
+    }
+    const timer = window.setInterval(updateToday,30_000)
+    window.addEventListener('focus',updateToday)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus',updateToday)
+    }
   },[])
   const mondayNext = plusDays(monday(today),7)
   const sundayNext = plusDays(mondayNext,6)
@@ -211,7 +221,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
             <Shopping data={data} checks={data.profiles[key].checks} plans={weeklyMeals(key)} title="Repas de la semaine prochaine" detail={`${range(mondayNext,sundayNext)} · petits déjeuners inclus`} prefix={`week:${dateKey(mondayNext)}`} pending={pending} toggle={toggle(key)}/>
           </section>)}
         </div>}
-        {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile)} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
+        {view === 'prep' && <Preparation data={data} checks={data.profiles[profile].checks} plans={weeklyMeals(profile)} todaysPlans={data.profiles[profile].plans.filter(plan => plan.day === dateKey(today))} today={today} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle(profile)}/>}
         {view === 'myself' && <NutritionGoals key={profile} profile={profile} savedGoals={data.profiles[profile].goals} />}
       </>}
       <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-sm text-soft"><span className="flex items-center gap-2"><Icon name="ingredients" className="size-4 text-leaf"/> Mon carnet de repas</span><span className="flex items-center gap-2"><Icon name="lock" className="size-4"/> Carnet associé à ce navigateur</span></footer>
@@ -452,20 +462,21 @@ function Shopping({data,plans,checks,title,detail,prefix,pending,toggle}:CheckPr
 type PrepGroup = {day:string; title?:string; entries:{recipe:Recipe; uses:CheckProps['plans']}[]}
 const slotOrder = (slot:Slot) => slots.findIndex(([key]) => key === slot)
 
-function Preparation({data,plans,sunday,next,end,...tracking}:CheckProps & {sunday:Date;next:Date;end:Date}) {
+function Preparation({data,plans,todaysPlans,today,sunday,next,end,...tracking}:CheckProps & {todaysPlans:CheckProps['plans'];today:Date;sunday:Date;next:Date;end:Date}) {
   const sundayGroup:PrepGroup = {day:dateKey(next),entries:[]}
-  const dailyGroups = new Map<string,PrepGroup>()
+  const dailyGroup:PrepGroup = {day:dateKey(today),title:dateLabel(today,{weekday:'long',day:'numeric',month:'long'}),entries:[]}
   const recipes = new Map(data.recipes.map(recipe => [recipe.id,recipe]))
-  for (const plan of [...plans].sort((a,b) => a.day.localeCompare(b.day) || slotOrder(a.slot) - slotOrder(b.slot))) {
-    const recipe = recipes.get(plan.recipe)
-    if (!recipe) continue
-    const group = recipe.batchCooking ? sundayGroup : dailyGroups.get(plan.day) ?? {day:plan.day,title:dateLabel(fromKey(plan.day),{weekday:'long',day:'numeric',month:'long'}),entries:[]}
-    if (!recipe.batchCooking) dailyGroups.set(plan.day,group)
-    const entry = group.entries.find(entry => entry.recipe.id === recipe.id)
-    if (entry) entry.uses.push(plan)
-    else group.entries.push({recipe,uses:[plan]})
+  function fill(group:PrepGroup, selectedPlans:CheckProps['plans'], batchCooking:boolean) {
+    for (const plan of [...selectedPlans].sort((a,b) => a.day.localeCompare(b.day) || slotOrder(a.slot) - slotOrder(b.slot))) {
+      const recipe = recipes.get(plan.recipe)
+      if (!recipe || recipe.batchCooking !== batchCooking) continue
+      const entry = group.entries.find(entry => entry.recipe.id === recipe.id)
+      if (entry) entry.uses.push(plan)
+      else group.entries.push({recipe,uses:[plan]})
+    }
   }
-  const daily = [...dailyGroups.values()]
+  fill(sundayGroup,plans,true)
+  fill(dailyGroup,todaysPlans,false)
   return <div className="grid min-w-0 gap-4">
     <section aria-labelledby="batch-prep-title" className={`${surface} min-w-0 p-4 sm:p-5`}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 id="batch-prep-title" className="font-display text-2xl">Batch cooking du dimanche</h2><p className="mt-1 text-sm text-soft">Dimanche {dateLabel(sunday)}, après-midi · Pour les repas du {range(next,end)}.</p></div><span className="rounded-full border border-line px-3 py-1 text-sm text-leaf">{sundayGroup.entries.length} recette(s) · {sundayGroup.entries.reduce((count,entry) => count + entry.uses.length,0)} repas</span></div>
@@ -473,8 +484,8 @@ function Preparation({data,plans,sunday,next,end,...tracking}:CheckProps & {sund
     </section>
     <section aria-labelledby="daily-prep-title" className={`${surface} min-w-0 p-4 sm:p-5`}>
       <h2 id="daily-prep-title" className="font-display text-2xl">Préparation journalière</h2>
-      <p className="mt-1 mb-4 text-sm text-soft">Les recettes sans batch cooking, à préparer le jour prévu · {range(next,end)}.</p>
-      {daily.length ? <PreparationTable groups={daily} ingredients={data.ingredients} labelId="daily-prep-title" {...tracking}/> : <p className="border-t border-line pt-4 text-sm text-soft">Aucune recette à préparer au jour le jour la semaine prochaine.</p>}
+      <p className="mt-1 mb-4 text-sm text-soft">Aujourd’hui, {dailyGroup.title} · Recettes hors batch cooking.</p>
+      {dailyGroup.entries.length ? <PreparationTable groups={[dailyGroup]} ingredients={data.ingredients} labelId="daily-prep-title" {...tracking}/> : <p className="border-t border-line pt-4 text-sm text-soft">Aucune recette à préparer aujourd’hui.</p>}
     </section>
   </div>
 }
