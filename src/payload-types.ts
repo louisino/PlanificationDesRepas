@@ -160,6 +160,13 @@ export interface Config {
     media: Media;
     folders: Folder;
     tags: Tag;
+    'meal-categories': MealCategory;
+    'meal-ingredients': MealIngredient;
+    'meal-recipes': MealRecipe;
+    'meal-plans': MealPlan;
+    'meal-checks': MealCheck;
+    'meal-goals': MealGoal;
+    'meal-weigh-ins': MealWeighIn;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -172,6 +179,13 @@ export interface Config {
     media: MediaSelect<false> | MediaSelect<true>;
     folders: FoldersSelect<false> | FoldersSelect<true>;
     tags: TagsSelect<false> | TagsSelect<true>;
+    'meal-categories': MealCategoriesSelect<false> | MealCategoriesSelect<true>;
+    'meal-ingredients': MealIngredientsSelect<false> | MealIngredientsSelect<true>;
+    'meal-recipes': MealRecipesSelect<false> | MealRecipesSelect<true>;
+    'meal-plans': MealPlansSelect<false> | MealPlansSelect<true>;
+    'meal-checks': MealChecksSelect<false> | MealChecksSelect<true>;
+    'meal-goals': MealGoalsSelect<false> | MealGoalsSelect<true>;
+    'meal-weigh-ins': MealWeighInsSelect<false> | MealWeighInsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -327,6 +341,174 @@ export interface Tag {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-categories".
+ */
+export interface MealCategory {
+  id: string;
+  owner: string;
+  name: string;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-ingredients".
+ */
+export interface MealIngredient {
+  id: string;
+  owner: string;
+  name: string;
+  category?: (string | null) | MealCategory;
+  raw: number;
+  cooked: number;
+  basis: 'raw' | 'cooked';
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-recipes".
+ */
+export interface MealRecipe {
+  id: string;
+  owner: string;
+  title: string;
+  kind: 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'drink' | 'dessert';
+  extraKinds?: ('breakfast' | 'lunch' | 'dinner' | 'snack' | 'drink' | 'dessert')[] | null;
+  audience?: ('louis' | 'lucia' | 'both') | null;
+  batchCooking?: boolean | null;
+  photo?: (string | null) | Media;
+  lines?:
+    | {
+        ingredient: string | MealIngredient;
+        grams: number;
+        state: 'raw' | 'cooked';
+        id?: string | null;
+      }[]
+    | null;
+  steps?:
+    | {
+        instruction: string;
+        id?: string | null;
+      }[]
+    | null;
+  fridge?: string | null;
+  freezer?: string | null;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-plans".
+ */
+export interface MealPlan {
+  id: string;
+  owner: string;
+  day: string;
+  slot: 'breakfast' | 'lunch' | 'snack1' | 'dinner' | 'snack2';
+  recipe: string | MealRecipe;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-checks".
+ */
+export interface MealCheck {
+  id: string;
+  owner: string;
+  key: string;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-goals".
+ */
+export interface MealGoal {
+  id: string;
+  owner: string;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-weigh-ins".
+ */
+export interface MealWeighIn {
+  id: string;
+  owner: string;
+  week: string;
+  kg: number;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -364,6 +546,34 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'tags';
         value: string | Tag;
+      } | null)
+    | ({
+        relationTo: 'meal-categories';
+        value: string | MealCategory;
+      } | null)
+    | ({
+        relationTo: 'meal-ingredients';
+        value: string | MealIngredient;
+      } | null)
+    | ({
+        relationTo: 'meal-recipes';
+        value: string | MealRecipe;
+      } | null)
+    | ({
+        relationTo: 'meal-plans';
+        value: string | MealPlan;
+      } | null)
+    | ({
+        relationTo: 'meal-checks';
+        value: string | MealCheck;
+      } | null)
+    | ({
+        relationTo: 'meal-goals';
+        value: string | MealGoal;
+      } | null)
+    | ({
+        relationTo: 'meal-weigh-ins';
+        value: string | MealWeighIn;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -513,6 +723,125 @@ export interface TagsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-categories_select".
+ */
+export interface MealCategoriesSelect<T extends boolean = true> {
+  owner?: T;
+  name?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-ingredients_select".
+ */
+export interface MealIngredientsSelect<T extends boolean = true> {
+  owner?: T;
+  name?: T;
+  category?: T;
+  raw?: T;
+  cooked?: T;
+  basis?: T;
+  kcal?: T;
+  protein?: T;
+  carbs?: T;
+  fat?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-recipes_select".
+ */
+export interface MealRecipesSelect<T extends boolean = true> {
+  owner?: T;
+  title?: T;
+  kind?: T;
+  extraKinds?: T;
+  audience?: T;
+  batchCooking?: T;
+  photo?: T;
+  lines?:
+    | T
+    | {
+        ingredient?: T;
+        grams?: T;
+        state?: T;
+        id?: T;
+      };
+  steps?:
+    | T
+    | {
+        instruction?: T;
+        id?: T;
+      };
+  fridge?: T;
+  freezer?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-plans_select".
+ */
+export interface MealPlansSelect<T extends boolean = true> {
+  owner?: T;
+  day?: T;
+  slot?: T;
+  recipe?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-checks_select".
+ */
+export interface MealChecksSelect<T extends boolean = true> {
+  owner?: T;
+  key?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-goals_select".
+ */
+export interface MealGoalsSelect<T extends boolean = true> {
+  owner?: T;
+  kcal?: T;
+  protein?: T;
+  carbs?: T;
+  fat?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "meal-weigh-ins_select".
+ */
+export interface MealWeighInsSelect<T extends boolean = true> {
+  owner?: T;
+  week?: T;
+  kg?: T;
+  createdBy?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv_select".
  */
 export interface PayloadKvSelect<T extends boolean = true> {
@@ -594,7 +923,16 @@ export interface CollectionsWidget {
 export interface CollectionQueryWidget {
   data?: {
     title?: string | null;
-    relatedCollection: 'admins' | 'media' | 'folders' | 'tags';
+    relatedCollection:
+      | 'admins'
+      | 'media'
+      | 'folders'
+      | 'tags'
+      | 'meal-categories'
+      | 'meal-ingredients'
+      | 'meal-recipes'
+      | 'meal-plans'
+      | 'meal-checks';
     where?:
       | {
           [k: string]: unknown;
@@ -616,7 +954,19 @@ export interface CollectionQueryWidget {
  */
 export interface ActivityWidget {
   data?: {
-    excludedCollections?: ('admins' | 'media' | 'folders' | 'tags')[] | null;
+    excludedCollections?:
+      | (
+          | 'admins'
+          | 'media'
+          | 'folders'
+          | 'tags'
+          | 'meal-categories'
+          | 'meal-ingredients'
+          | 'meal-recipes'
+          | 'meal-plans'
+          | 'meal-checks'
+        )[]
+      | null;
   };
   width: 'small' | 'medium' | 'large' | 'x-large' | 'full';
 }
