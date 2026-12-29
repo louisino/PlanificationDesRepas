@@ -8,11 +8,11 @@ import {
 } from "@/lib/make-site-settings"
 import "./styles.css"
 
-const defaultTitle = "figma-make-app"
+const defaultTitle = "Mon carnet de repas"
 const title = makeSiteSettings.title ?? defaultTitle
 const description =
   makeSiteSettings.description ??
-  "Built with Next.js, Payload CMS, and Tailwind CSS"
+  "Ingrédients, recettes, menus et préparation de la semaine."
 const favicon = makeSiteSettings.icons?.icon ?? "/favicon.svg"
 const socialImage = makeSiteSettings.openGraph?.image
 const googleAnalyticsId = sanitizeHtmlAttribute(
@@ -48,7 +48,7 @@ export default function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const language = sanitizeHtmlAttribute(makeSiteSettings.language) || "en"
+  const language = sanitizeHtmlAttribute(makeSiteSettings.language) || "fr"
   const addBypassLinks = makeSiteSettings.accessibility?.addBypassLinks === true
   const customScripts = makeSiteSettings.customScripts
 

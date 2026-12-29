@@ -6,6 +6,7 @@ export const Media: CollectionConfig = {
   slug: 'media',
   access: {
     read: () => true,
+    create: ({ req }) => req.user?.collection === 'admins' || typeof req.context?.mealOwner === 'string',
   },
   fields: [
     {

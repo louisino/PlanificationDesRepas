@@ -1,4 +1,25 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap");
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --color-ink: #191a18;
+  --color-panel: #22231f;
+  --color-line: #3c3e35;
+  --color-paper: #f4f0e7;
+  --color-soft: #bcbdb2;
+  --color-leaf: #d2dda8;
+}
+
+@layer base {
+  :where(button, input, select, textarea, a):focus-visible {
+    outline: 2px solid #d2dda8;
+    outline-offset: 3px;
+  }
+  button:not(:disabled) { cursor: pointer; }
+  select option { background: #22231f; color: #f4f0e7; }
+}
 
 .figma-custom-code-fragment {
   display: contents;
