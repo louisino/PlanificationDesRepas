@@ -16,8 +16,14 @@ export type ID = string | number
 export type Ingredient = { id: ID; name: string; category?: ID | null; raw: number; cooked: number; basis: 'raw' | 'cooked'; kcal: number; protein: number; carbs: number; fat: number }
 export type Line = { ingredient: ID; grams: number; state: 'raw' | 'cooked' }
 export type Recipe = { id: ID; title: string; types: Kind[]; photo?: string | null; lines: Line[]; steps: string[]; fridge?: string | null; freezer?: string | null }
-export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[] }
-export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [] }
+export type Nutrition = Record<typeof nutrients[number][0], number>
+export type WeighIn = {week: string; kg: number}
+export const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:250, fat:70}
+export const goalLimits = {min:1, max:20000}
+export const weightLimits = {min:1, max:700}
+export const firstWeighInDay = '1900-01-01'
+export type Data = { categories: {id: ID; name: string}[]; ingredients: Ingredient[]; recipes: Recipe[]; plans: {id: ID; day: string; slot: Slot; recipe: ID}[]; checks: string[]; goals: Nutrition | null; weighIns: WeighIn[] }
+export const empty: Data = { categories: [], ingredients: [], recipes: [], plans: [], checks: [], goals: null, weighIns: [] }
 export const recipeTypes = (recipe: {kind: Kind; extraKinds?: Kind[] | null}): Kind[] => [...new Set([recipe.kind, ...(recipe.extraKinds ?? [])])]
 export const removedRecipeSlots = (previous: Kind[], next: Kind[]): Slot[] =>
   slots.filter(([, , type]) => previous.includes(type) && !next.includes(type)).map(([slot]) => slot)
@@ -25,6 +31,14 @@ export const plannedTypeError = 'Ce type est utilisé dans le planning. Retire o
 export const plusDays = (date: Date, amount: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount, 12)
 export const monday = (date: Date) => plusDays(date, -((date.getDay() + 6) % 7))
 export const dateKey = (date: Date) => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
+export const parisDay = (date: Date) => new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(date)
+export function weekKey(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < firstWeighInDay) return null
+  const date = new Date(`${day}T00:00:00Z`)
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0,10) !== day) return null
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7)
+  return date.toISOString().slice(0,10)
+}
 export const dateLabel = (date: Date, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' }) => date.toLocaleDateString('fr-FR', options)
 export const fmt = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
 export const fmtGrams = (value: number) =>

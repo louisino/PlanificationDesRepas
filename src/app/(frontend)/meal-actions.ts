@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@/payload.config'
-import { empty, kinds, slots, dateKey, recipeTypes, removedRecipeSlots, plannedTypeError, type Data } from '@/lib/meals'
+import { empty, kinds, slots, dateKey, recipeTypes, removedRecipeSlots, plannedTypeError, goalLimits, weightLimits, weekKey, parisDay, type Data } from '@/lib/meals'
 import type { MealIngredient, MealRecipe } from '@/payload-types'
 
 const cookieName = 'carnet-repas'
@@ -17,13 +17,16 @@ export async function loadMeals(): Promise<{data: Data; error?: string}> {
   try {
     const payload = await getPayload({config})
     const opts = {...access(token), pagination: false as const, depth: 0}
-    const [categories, ingredients, recipes, plans, checks] = await Promise.all([
+    const [categories, ingredients, recipes, plans, checks, goals, weighIns] = await Promise.all([
       payload.find({...opts, collection: 'meal-categories', sort: 'name'}),
       payload.find({...opts, collection: 'meal-ingredients', sort: 'name'}),
       payload.find({...opts, collection: 'meal-recipes', depth: 1, sort: 'title'}),
       payload.find({...opts, collection: 'meal-plans', sort: 'day'}),
       payload.find({...opts, collection: 'meal-checks'}),
+      payload.find({...access(token), depth:0, limit:1, collection:'meal-goals'}),
+      payload.find({...opts, collection:'meal-weigh-ins', sort:'week'}),
     ])
+    const goal = goals.docs[0]
     return {data: {
       categories: categories.docs.map(({id,name}) => ({id,name})),
       ingredients: ingredients.docs.map(({id,name,category,raw,cooked,basis,kcal,protein,carbs,fat}) => ({id,name,category: category ? rel(category) : null,raw,cooked,basis,kcal,protein,carbs,fat})),
@@ -34,6 +37,8 @@ export async function loadMeals(): Promise<{data: Data; error?: string}> {
       })),
       plans: plans.docs.flatMap(({id,day,slot,recipe}) => recipe ? [{id,day,slot,recipe:rel(recipe)}] : []),
       checks: checks.docs.map(({key}) => key),
+      goals: goal ? {kcal:goal.kcal, protein:goal.protein, carbs:goal.carbs, fat:goal.fat} : null,
+      weighIns: weighIns.docs.map(({week,kg}) => ({week,kg})),
     }}
   } catch {
     return {data: empty, error: 'Le carnet est momentanément indisponible. Réessaie dans un instant.'}
@@ -59,6 +64,13 @@ function validDay(day: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
   const date = new Date(`${day}T12:00`)
   return !Number.isNaN(date.valueOf()) && dateKey(date) === day
+}
+const goalError = 'Saisis des objectifs entiers compris entre 1 et 20 000.'
+function goalAmount(value: FormDataEntryValue | null) {
+  if (typeof value !== 'string' || !/^\d{1,5}$/.test(value)) throw new Error(goalError)
+  const amount = Number(value)
+  if (amount < goalLimits.min || amount > goalLimits.max) throw new Error(goalError)
+  return amount
 }
 export async function saveMeal(form: FormData): Promise<{error?: string}> {
   const jar = await cookies()
@@ -136,6 +148,24 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
         if (previous) await payload.update({...opts, collection:'meal-plans', id:previous.id, data:{day,slot:slot[0],recipe}})
         else await payload.create({...opts, collection:'meal-plans', data:{day,slot:slot[0],recipe,owner:token}})
       }
+    } else if (op === 'goals') {
+      const data = {
+        kcal:goalAmount(form.get('kcal')), protein:goalAmount(form.get('protein')),
+        carbs:goalAmount(form.get('carbs')), fat:goalAmount(form.get('fat')),
+      }
+      const [previous] = (await payload.find({...opts, collection:'meal-goals', depth:0, limit:1})).docs
+      if (previous) await payload.update({...opts, collection:'meal-goals', id:previous.id, data})
+      else await payload.create({...opts, collection:'meal-goals', data:{...data,owner:token}})
+    } else if (op === 'weigh-in') {
+      const day = get('day',10)
+      const week = weekKey(day)
+      if (!week || day > parisDay(new Date())) return {error:'Choisis une date de pesée valide, au plus tard aujourd’hui.'}
+      const value = form.get('kg')
+      const kg = typeof value === 'string' && /^\d{1,3}(\.\d)?$/.test(value) ? Number(value) : NaN
+      if (!Number.isFinite(kg) || kg < weightLimits.min || kg > weightLimits.max) return {error:'Saisis un poids entre 1 et 700 kg, avec une décimale au maximum.'}
+      const [previous] = (await payload.find({...opts, collection:'meal-weigh-ins', where:{week:{equals:week}}, depth:0, limit:1})).docs
+      if (previous) await payload.update({...opts, collection:'meal-weigh-ins', id:previous.id, data:{kg}})
+      else await payload.create({...opts, collection:'meal-weigh-ins', data:{week,kg,owner:token}})
     } else if (op === 'check') {
       const key = text(form.get('key'),180)
       if (!/^(week|month|prep):\d{4}-\d{2}-\d{2}:[a-zA-Z0-9:_-]+$/.test(key)) return {error:'Case non valide.'}
@@ -146,7 +176,7 @@ export async function saveMeal(form: FormData): Promise<{error?: string}> {
     } else return {error:'Action inconnue.'}
     return {}
   } catch (error) {
-    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.', plannedTypeError].includes(error.message)) return {error:error.message}
+    if (error instanceof Error && ['Champ invalide.', 'Vérifie les champs obligatoires et leur longueur.', 'Une quantité ou une valeur nutritionnelle est hors limites.', 'Choisis cru ou cuit.', plannedTypeError, goalError].includes(error.message)) return {error:error.message}
     return {error:"Impossible d’enregistrer pour le moment. Vérifie tes données et réessaie."}
   }
 }

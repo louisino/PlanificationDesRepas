@@ -7,7 +7,7 @@ import { Admins } from './collections/Admins'
 import { Media } from './collections/Media'
 import { Folders } from './collections/Folders'
 import { Tags } from './collections/Tags'
-import { MealCategories, MealIngredients, MealRecipes, MealPlans, MealChecks } from './collections/MealPlanner'
+import { MealCategories, MealIngredients, MealRecipes, MealPlans, MealChecks, MealGoals, MealWeighIns } from './collections/MealPlanner'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -31,7 +31,7 @@ export default buildFigmaConfig({
     fallbackLanguage: 'en',
     supportedLanguages: { 'en': adminLanguage },
   },
-  collections: [Admins, Media, Folders, Tags, MealCategories, MealIngredients, MealRecipes, MealPlans, MealChecks],
+  collections: [Admins, Media, Folders, Tags, MealCategories, MealIngredients, MealRecipes, MealPlans, MealChecks, MealGoals, MealWeighIns],
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },

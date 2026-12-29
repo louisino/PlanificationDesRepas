@@ -1,5 +1,5 @@
 import type { Access, CollectionConfig, Field, PayloadRequest } from 'payload'
-import { kinds, slots, nutrients, recipeTypes, removedRecipeSlots, plannedTypeError } from '../lib/meals'
+import { kinds, slots, nutrients, recipeTypes, removedRecipeSlots, plannedTypeError, goalLimits, weightLimits, weekKey, parisDay } from '../lib/meals'
 
 const owner = (req: PayloadRequest) => typeof req.context?.mealOwner === 'string' ? req.context.mealOwner : ''
 const read: Access = ({ req }) => owner(req) ? { owner: { equals: owner(req) } } : req.user?.collection === 'admins'
@@ -83,3 +83,30 @@ export const MealChecks = base('meal-checks', 'key', [
   { name: 'key', type: 'text', required: true, maxLength: 180 },
 ])
 MealChecks.indexes = [{ fields: ['owner', 'key'], unique: true }]
+
+const ownPersonalRecord: Access = ({req}) => owner(req) ? {owner:{equals:owner(req)}} : false
+function personalRecords(slug: string, title: string, fields: Field[]): CollectionConfig {
+  const config = base(slug, title, fields)
+  return {
+    ...config,
+    admin: {...config.admin, hidden:true},
+    access: {read:ownPersonalRecord, create, update:ownPersonalRecord, delete:() => false},
+  }
+}
+
+export const MealGoals = personalRecords('meal-goals', 'kcal', nutrients.map(([name,label,unit]): Field => ({
+  name, label:`${label} (${unit})`, type:'number', required:true, ...goalLimits,
+  validate: (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= goalLimits.min && value <= goalLimits.max
+    ? true : 'Saisis un objectif entier compris entre 1 et 20 000.',
+})))
+MealGoals.indexes = [{fields:['owner'], unique:true}]
+
+export const MealWeighIns = personalRecords('meal-weigh-ins', 'week', [
+  {name:'week', type:'text', required:true, maxLength:10, access:{update:() => false},
+    validate: (value: unknown) => typeof value === 'string' && weekKey(value) === value && value <= parisDay(new Date())
+      ? true : 'Choisis un lundi qui n’est pas dans le futur.'},
+  {name:'kg', label:'Poids (kg)', type:'number', required:true, ...weightLimits,
+    validate: (value: unknown) => typeof value === 'number' && Number.isInteger(value * 10) && value >= weightLimits.min && value <= weightLimits.max
+      ? true : 'Saisis un poids entre 1 et 700 kg, avec une décimale au maximum.'},
+])
+MealWeighIns.indexes = [{fields:['owner','week'], unique:true}]

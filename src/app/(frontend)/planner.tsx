@@ -5,12 +5,10 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import { CardArt, HeroArt, Icon, sections, type Section } from './meal-art'
 import { saveMeal } from './meal-actions'
-import { dateKey, dateLabel, fmt, fmtGrams, kinds, monday, nutrients, plusDays, slots, totals, weight, type Data, type Ingredient, type Kind, type Line, type Recipe, type Slot } from '@/lib/meals'
+import { dailyReferences, dateKey, dateLabel, firstWeighInDay, fmt, fmtGrams, goalLimits, kinds, monday, nutrients, parisDay, plusDays, slots, totals, weekKey, weight, weightLimits, type Data, type Ingredient, type Kind, type Line, type Nutrition, type Recipe, type Slot, type WeighIn } from '@/lib/meals'
 
 type View = 'home' | Section
 type Editor = {type:'category'} | {type:'ingredient'; item?:Ingredient} | {type:'recipe'; item?:Recipe} | {type:'plan'; day:string; slot:Slot}
-type Nutrition = ReturnType<typeof totals>
-const dailyReferences: Nutrition = {kcal:2000, protein:100, carbs:250, fat:70}
 const barColors = {
   kcal: '[&::-webkit-progress-value]:bg-leaf [&::-moz-progress-bar]:bg-leaf',
   protein: '[&::-webkit-progress-value]:bg-[#e6b3a7] [&::-moz-progress-bar]:bg-[#e6b3a7]',
@@ -40,8 +38,8 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   const [query,setQuery] = useState('')
   const [error,setError] = useState('')
   const [pending,start] = useTransition()
-  const [goals,setGoals] = useState<Nutrition>(dailyReferences)
-  const [today,setToday] = useState(() => fromKey(new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(timestamp))))
+  const goals = data.goals ?? dailyReferences
+  const [today,setToday] = useState(() => fromKey(parisDay(new Date(timestamp))))
   const [week,setWeek] = useState(() => monday(today))
   useEffect(() => {
     const now = new Date()
@@ -117,7 +115,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
         </section>
         <div className="mt-8 mb-4 flex flex-wrap items-end justify-between gap-2">
           <div><h2 className="font-display text-[28px] font-semibold tracking-[-.02em]">Mes espaces</h2><p className="mt-1 text-sm text-soft">Tout ce qu’il faut pour organiser tes repas.</p></div>
-          <span className="rounded-full border border-line px-3 py-1 text-sm text-soft">5 espaces</span>
+          <span className="rounded-full border border-line px-3 py-1 text-sm text-soft">{sections.length} espaces</span>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {sections.map((section,index) => <button key={section.id} onClick={() => go(section.id)} className={`${surface} group min-w-0 overflow-hidden text-left transition-colors hover:border-[#859261] hover:bg-[#292b24]`}>
@@ -166,7 +164,10 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
             </div>
             <div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => setWeek(monday(today))}>Cette semaine</button><input className={`${control} !w-auto`} aria-label="Aller à la semaine d’une date" type="date" value={dateKey(week)} onChange={e => {if(e.target.value) setWeek(monday(fromKey(e.target.value)))}}/></div>
           </div>
-          <NutritionGoals goals={goals} apply={setGoals}/>
+          <div className={`${surface} mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3`}>
+            <div><h3 className="font-semibold text-leaf">Objectifs journaliers</h3><p className="mt-1 text-sm text-soft">{nutrients.map(([key,label,unit]) => `${label} : ${fmt(goals[key])} ${unit}`).join(' · ')}</p></div>
+            <button type="button" className={secondary} onClick={() => go('myself')}>Modifier dans Myself <Icon name="arrow" className="size-4"/></button>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">{Array.from({length:7},(_, index) => {
             const date = plusDays(week,index), day = dateKey(date)
             const scheduled = slots.map(([slot,label]) => {
@@ -188,6 +189,7 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
           <Shopping data={data} plans={monthlyMeals} title="Petits déjeuners du mois prochain" detail={dateLabel(monthStart,{month:'long',year:'numeric'})} prefix={`month:${dateKey(monthStart)}`} pending={pending} toggle={toggle}/>
         </div>}
         {view === 'prep' && <Preparation data={data} plans={weeklyMeals} sunday={plusDays(mondayNext,-1)} next={mondayNext} end={sundayNext} pending={pending} toggle={toggle}/>}
+        {view === 'myself' && <Myself data={data} today={parisDay(new Date(timestamp))} />}
       </>}
       <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-sm text-soft"><span className="flex items-center gap-2"><Icon name="ingredients" className="size-4 text-leaf"/> Mon carnet de repas</span><span className="flex items-center gap-2"><Icon name="lock" className="size-4"/> Carnet associé à ce navigateur</span></footer>
     </main>
@@ -195,34 +197,115 @@ export default function Planner({data,loadError,timestamp}:{data:Data;loadError?
   </div>
 }
 
-function NutritionGoals({goals,apply}:{goals:Nutrition;apply:(goals:Nutrition)=>void}) {
-  const details = useRef<HTMLDetailsElement>(null)
-  function submit(event:FormEvent<HTMLFormElement>) {
+function Myself({data,today}:{data:Data;today:string}) {
+  const router = useRouter()
+  const goals = data.goals ?? dailyReferences
+  const [day,setDay] = useState(today)
+  const [pending,start] = useTransition()
+  const [status,setStatus] = useState<{error:boolean; text:string; op:'goals'|'weigh-in'} | null>(null)
+  const week = weekKey(day)
+  const entry = data.weighIns.find(item => item.week === week)
+  const submit = (op:'goals'|'weigh-in') => (event:FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const next = {...goals}
-    for (const [key] of nutrients) {
-      const value = Number(fields.get(key))
-      if (!Number.isInteger(value) || value < 1 || value > 20000) return
-      next[key] = value
-    }
-    apply(next)
-    if (details.current) {
-      details.current.open = false
-      details.current.querySelector('summary')?.focus()
-    }
+    fields.set('op',op)
+    setStatus(null)
+    start(async () => {
+      try {
+        const result = await saveMeal(fields)
+        if (result.error) {setStatus({error:true,text:result.error,op});return}
+        setStatus({error:false,text:op === 'goals' ? 'Objectifs enregistrés et appliqués au planning.' : 'Relevé enregistré.',op})
+        router.refresh()
+      } catch {
+        setStatus({error:true,text:'Impossible d’enregistrer pour le moment. Réessaie dans un instant.',op})
+      }
+    })
   }
-  return <details ref={details} className={`${surface} group mb-4`}>
-    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-leaf hover:bg-[#2c3026] sm:px-4 [&::-webkit-details-marker]:hidden">
-      <span className="flex items-center gap-2"><Icon name="spark" className="size-4"/> Objectifs journaliers</span>
-      <Icon name="right" className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"/>
-    </summary>
-    <form onSubmit={submit} className="grid gap-3 border-t border-line p-3 sm:p-4">
-      <p className="text-sm text-soft">Les valeurs par défaut sont indicatives. Tes réglages s’appliquent à tous les jours et sont conservés jusqu’au rechargement de la page.</p>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit})`}><input className={control} name={key} type="number" min="1" max="20000" step="1" defaultValue={goals[key]} required/></FieldLabel>)}</div>
-      <button className={`${primary} justify-self-start`} type="submit">Appliquer les objectifs</button>
-    </form>
-  </details>
+  const feedback = (op:'goals'|'weigh-in') => status?.op === op && <p role={status.error ? 'alert' : 'status'} className={`mt-3 rounded-lg px-3 py-2 text-sm ${status.error ? 'bg-[#49312b] text-paper' : 'bg-[#323a2b] text-leaf'}`}>{status.text}</p>
+  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <div className="grid gap-4">
+      <section className={`${surface} p-4 sm:p-5`} aria-labelledby="my-goals">
+        <h2 id="my-goals" className="flex items-center gap-2 font-display text-2xl"><Icon name="spark" className="text-leaf"/> Objectifs journaliers</h2>
+        <p className="mt-2 text-sm text-soft">{data.goals ? 'Tes objectifs s’appliquent à chaque jour du planning.' : 'Ces valeurs par défaut sont indicatives. Personnalise-les pour ton planning.'}</p>
+        <form className="mt-4" onSubmit={submit('goals')}>
+          <fieldset disabled={pending} aria-label="Valeurs des objectifs" className="grid grid-cols-2 gap-3">
+            {nutrients.map(([key,label,unit]) => <FieldLabel key={key} label={`${label} (${unit})`}><input className={control} name={key} type="number" {...goalLimits} step="1" defaultValue={goals[key]} required/></FieldLabel>)}
+          </fieldset>
+          <button className={`${primary} mt-4`} type="submit" disabled={pending}>Enregistrer les objectifs</button>
+          {feedback('goals')}
+        </form>
+      </section>
+      <section className={`${surface} p-4 sm:p-5`} aria-labelledby="my-weigh-in">
+        <h2 id="my-weigh-in" className="flex items-center gap-2 font-display text-2xl"><Icon name="planning" className="text-leaf"/> Pesée hebdomadaire</h2>
+        <p className="mt-2 text-sm text-soft">Choisis la date de ta pesée. Une nouvelle saisie pour la même semaine remplace le relevé précédent.</p>
+        <form className="mt-4" onSubmit={submit('weigh-in')}>
+          <fieldset disabled={pending} aria-label="Date et poids" className="grid gap-3 min-[440px]:grid-cols-2">
+            <FieldLabel label="Date de pesée"><input className={control} type="date" name="day" min={firstWeighInDay} max={today} required value={day} onChange={event => {setDay(event.target.value);setStatus(null)}}/></FieldLabel>
+            <FieldLabel label="Poids (kg)"><input key={week} className={control} type="number" inputMode="decimal" name="kg" {...weightLimits} step="0.1" placeholder="Ex. 72,5" defaultValue={entry?.kg} required/></FieldLabel>
+          </fieldset>
+          {week && <p className="mt-3 text-sm text-soft">Semaine du {range(fromKey(week),plusDays(fromKey(week),6))}{entry ? ` · ${fmt(entry.kg)} kg enregistré` : ''}</p>}
+          <button className={`${primary} mt-4`} type="submit" disabled={pending}>{entry ? 'Mettre à jour le poids' : 'Enregistrer le poids'}</button>
+          {feedback('weigh-in')}
+        </form>
+      </section>
+    </div>
+    <WeightHistory entries={data.weighIns}/>
+  </div>
+}
+
+function WeightHistory({entries}:{entries:WeighIn[]}) {
+  const first = entries[0]
+  const latest = entries.at(-1)
+  const change = first && latest ? Math.round((latest.kg-first.kg)*10)/10 : 0
+  return <section className={`${surface} min-w-0 p-4 sm:p-5`} aria-labelledby="my-weight-history">
+    <h2 id="my-weight-history" className="flex items-center gap-2 font-display text-2xl"><Icon name="myself" className="text-leaf"/> Évolution du poids</h2>
+    <p className="mt-2 text-sm text-soft">Tes relevés par semaine, en kilogrammes.</p>
+    {first && latest ? <>
+      <dl className="my-5 grid grid-cols-2 gap-3">
+        <div className="rounded-lg border border-line bg-ink p-3"><dt className="text-sm text-soft">Dernier relevé</dt><dd className="mt-1 font-display text-2xl text-leaf">{fmt(latest.kg)} kg</dd></div>
+        <div className="rounded-lg border border-line bg-ink p-3"><dt className="text-sm text-soft">Depuis le premier relevé</dt><dd className="mt-1 font-display text-2xl text-paper">{entries.length > 1 ? `${change > 0 ? '+' : ''}${fmt(change)} kg` : '—'}</dd></div>
+      </dl>
+      <WeightChart entries={entries} first={first} latest={latest}/>
+      <details className="mt-4 border-t border-line">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-leaf">Historique des relevés ({entries.length})</summary>
+        <table className="w-full text-left text-sm">
+          <thead><tr className="border-b border-line text-soft"><th scope="col" className="py-2">Semaine du</th><th scope="col" className="py-2 text-right">Poids (kg)</th></tr></thead>
+          <tbody>{entries.slice().reverse().map(({week,kg}) => <tr key={week} className="border-b border-line last:border-0"><th scope="row" className="py-2 font-medium">{dateLabel(fromKey(week),{day:'numeric',month:'long',year:'numeric'})}</th><td className="py-2 text-right tabular-nums">{fmt(kg)}</td></tr>)}</tbody>
+        </table>
+      </details>
+    </> : <div className="mt-5 grid min-h-56 place-content-center justify-items-center rounded-xl border border-dashed border-line bg-ink px-4 py-8 text-center">
+      <span className="mb-3 grid size-11 place-items-center rounded-lg bg-[#323a2b] text-leaf"><Icon name="myself"/></span>
+      <p className="font-semibold">Aucun relevé pour l’instant</p>
+      <p className="mt-1 max-w-64 text-sm text-soft">Ajoute ton premier poids pour commencer le suivi. La courbe se dessine à partir de deux semaines renseignées.</p>
+    </div>}
+  </section>
+}
+
+function WeightChart({entries,first,latest}:{entries:WeighIn[];first:WeighIn;latest:WeighIn}) {
+  const values = entries.map(entry => entry.kg)
+  const min = Math.min(...values), max = Math.max(...values)
+  const rawStep = Math.max(.5,(max-min)/3)
+  const factor = 10 ** Math.floor(Math.log10(rawStep))
+  const step = ([1,2,5,10].find(n => n * factor >= rawStep) ?? 10) * factor
+  const low = Math.max(0, Math.floor((min-step/2)/step)*step)
+  const ticks = [low+4*step,low+3*step,low+2*step,low+step,low]
+  const stamp = (key:string) => Date.parse(`${key}T00:00:00Z`)
+  const start = stamp(first.week), span = stamp(latest.week)-start
+  const points = entries.map(({week,kg}) => [span ? 3+94*(stamp(week)-start)/span : 50, 100-100*(kg-low)/(4*step)])
+  const line = points.map(point => point.join(',')).join(' ')
+  const label = (week:string) => dateLabel(fromKey(week),{day:'numeric',month:'short',year:'2-digit'})
+  return <figure className="rounded-xl border border-line bg-ink px-3 py-4 sm:px-4">
+    <div aria-hidden="true" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
+      <div className="flex flex-col justify-between text-right text-xs text-soft tabular-nums">{ticks.map(tick => <span key={tick}>{fmt(tick)}</span>)}</div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="my-2 block h-40 w-full overflow-visible">
+        {[0,25,50,75,100].map(y => <line key={y} x1="0" x2="100" y1={y} y2={y} className="stroke-line" vectorEffect="non-scaling-stroke"/>)}
+        {span > 0 && <><polygon points={`3,100 ${line} 97,100`} fill="#323a2b"/><polyline points={line} fill="none" className="stroke-leaf" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></>}
+        {points.map(([x,y],index) => <line key={entries[index].week} x1={x} x2={x} y1={y} y2={y+.01} strokeLinecap="round" strokeWidth="6" className="stroke-leaf" vectorEffect="non-scaling-stroke"/>)}
+      </svg>
+      <div className={`col-start-2 flex text-xs text-soft ${span ? 'justify-between' : 'justify-center'}`}><span>{label(first.week)}</span>{span > 0 && <span>{label(latest.week)}</span>}</div>
+    </div>
+    <figcaption className="mt-3 text-sm text-soft">{span ? 'Poids (kg) par semaine. Les valeurs exactes figurent dans l’historique.' : 'Premier relevé ajouté. Une deuxième semaine renseignée fera apparaître la courbe.'}</figcaption>
+  </figure>
 }
 
 function DailyNutrition({daily,goals,dayLabel}:{daily:Nutrition;goals:Nutrition;dayLabel:string}) {
